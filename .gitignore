@@ -1,0 +1,19 @@
+# Python 虚拟环境与编译缓存
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*$py.class
+.tmp_pip/
+
+# 个人运行时数据（待办 JSON 与每日 Markdown 随记）
+data/
+notes/
+
+# 临时文件与编辑器配置
+*.tmp
+*.log
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
