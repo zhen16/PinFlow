@@ -136,29 +136,58 @@ pub fn create_todo(title: &str, time_range: &str, goal: &str) -> TodoItem {
     }
 }
 
-/// 定位默认工作区目录：优先使用可执行程序旁或项目根目录下的 `workspace/`，否则回退到应用数据目录。
-pub fn resolve_workspace_dir(app_data_dir: Option<PathBuf>) -> PathBuf {
-    // 1. 开发期优先定位到项目根目录下的 workspace/
-    let dev_workspace = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .parent()
-        .map(|p| p.join("workspace"));
-    if let Some(dir) = dev_workspace {
-        if dir.exists() {
-            return dir;
+fn is_dir_writable(dir: &Path) -> bool {
+    let probe = dir.join(format!(".pinflow_probe_{}", gen_id()));
+    match fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&probe)
+    {
+        Ok(_) => {
+            let _ = fs::remove_file(&probe);
+            true
         }
+        Err(_) => false,
     }
+}
 
-    // 2. 发行版优先查找可执行程序同级的 workspace/（便携模式）
-    if let Ok(exe) = std::env::current_exe() {
-        if let Some(parent) = exe.parent() {
-            let portable = parent.join("workspace");
-            if portable.exists() {
-                return portable;
+fn resolve_portable_workspace_from_exe_dir(
+    exe_dir: &Path,
+    app_data_dir: Option<PathBuf>,
+) -> PathBuf {
+    let portable = exe_dir.join("workspace");
+    if portable.exists() || is_dir_writable(exe_dir) {
+        return portable;
+    }
+    if let Some(data_dir) = app_data_dir {
+        return data_dir.join("workspace");
+    }
+    portable
+}
+
+/// 定位默认工作区目录：开发期优先项目根目录 `workspace/`；发行版优先 `.exe` 同级 `workspace/`（绿色便携），仅当同级无写权限时回退到应用数据目录。
+pub fn resolve_workspace_dir(app_data_dir: Option<PathBuf>) -> PathBuf {
+    // 1. 仅开发调试构建优先定位到源码项目根目录下的 workspace/，避免发行版硬编码编译机路径
+    #[cfg(debug_assertions)]
+    {
+        let dev_workspace = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .map(|p| p.join("workspace"));
+        if let Some(dir) = dev_workspace {
+            if dir.exists() {
+                return dir;
             }
         }
     }
 
-    // 3. 回退到系统应用数据目录或用户文档目录
+    // 2. 发行版优先使用可执行程序同级的 workspace/（便携模式），不可写时回退到系统应用数据目录
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(parent) = exe.parent() {
+            return resolve_portable_workspace_from_exe_dir(parent, app_data_dir);
+        }
+    }
+
+    // 3. 兜底回退到系统应用数据目录或当前目录
     if let Some(data_dir) = app_data_dir {
         return data_dir.join("workspace");
     }
@@ -585,6 +614,24 @@ mod tests {
         let (out3, _) =
             append_quick_note_with_time(&tmp, "2026-12-29", "另一时段记录", "", "13:31").unwrap();
         assert!(out3.contains("### 13:31\n- 另一时段记录"));
+
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn resolves_portable_workspace_beside_writable_exe_dir() {
+        let tmp = std::env::temp_dir().join(format!("pinflow_portable_test_{}", gen_id()));
+        fs::create_dir_all(&tmp).unwrap();
+        let fallback = tmp.join("app_data");
+
+        let resolved = resolve_portable_workspace_from_exe_dir(&tmp, Some(fallback.clone()));
+        assert_eq!(resolved, tmp.join("workspace"));
+
+        // 不存在的只读/无效路径应优雅回退到 app_data/workspace
+        let missing = tmp.join("non_existent_dir");
+        let fallback_resolved =
+            resolve_portable_workspace_from_exe_dir(&missing, Some(fallback.clone()));
+        assert_eq!(fallback_resolved, fallback.join("workspace"));
 
         let _ = fs::remove_dir_all(&tmp);
     }
