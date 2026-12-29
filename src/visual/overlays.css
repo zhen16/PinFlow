@@ -1592,3 +1592,239 @@
   background: var(--find-match-active-surface);
   box-shadow: 0 0 0 1px var(--find-match-active-ring);
 }
+
+/* ---------------------------------------------------------------------------------------------
+ * 语法与快捷键速查指南弹窗（大屏与小窗共用，通过 .is-compact 自适应窄屏）
+ * --------------------------------------------------------------------------------------------- */
+.arolia-modal.arolia-guide-dialog {
+  width: 660px;
+  height: 540px;
+  max-width: calc(100vw - 32px);
+  max-height: calc(100vh - 56px);
+  flex-direction: column;
+}
+
+.arolia-modal.arolia-guide-dialog.is-compact {
+  width: calc(100vw - 20px);
+  height: calc(100vh - 36px);
+  max-width: 440px;
+  max-height: 560px;
+  border-radius: var(--radius-lg);
+}
+
+.arolia-guide-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 13px 14px 12px 20px;
+  border-bottom: 1px solid var(--border-hairline);
+  background: var(--surface-elevated);
+  user-select: none;
+  flex-shrink: 0;
+}
+
+.arolia-guide-dialog.is-compact .arolia-guide-header {
+  padding: 10px 10px 10px 14px;
+}
+
+.arolia-guide-header-left {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.arolia-guide-dialog.is-compact .arolia-guide-header-left {
+  gap: 8px;
+}
+
+.arolia-guide-title {
+  font-size: 13.5px;
+  font-weight: 620;
+  letter-spacing: -0.01em;
+  color: var(--text-primary);
+  white-space: nowrap;
+}
+
+.arolia-guide-body {
+  gap: 14px;
+  padding: 14px 20px 20px;
+  user-select: text;
+}
+
+.arolia-guide-dialog.is-compact .arolia-guide-body {
+  gap: 12px;
+  padding: 12px 14px 16px;
+}
+
+.arolia-guide-tip {
+  padding: 9px 12px;
+  border-radius: var(--radius-md);
+  background: var(--surface-subpanel);
+  border: 1px solid var(--border-hairline);
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.arolia-guide-tip strong {
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+.arolia-guide-tip code {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  padding: 1px 5px;
+  border-radius: var(--radius-xs);
+  background: var(--surface-code-inline);
+  color: var(--text-primary);
+}
+
+.arolia-guide-section {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.arolia-guide-section-title {
+  margin: 0;
+  padding-left: 2px;
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: var(--text-muted);
+  user-select: none;
+}
+
+.arolia-guide-list {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-md);
+  background: var(--surface-subpanel);
+  overflow: hidden;
+}
+
+.arolia-guide-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 9px 12px;
+  border-bottom: 1px solid var(--border-hairline);
+}
+
+.arolia-guide-row:last-child {
+  border-bottom: none;
+}
+
+.arolia-guide-dialog.is-compact .arolia-guide-row {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 8px 10px;
+}
+
+.arolia-guide-row-main {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.arolia-guide-label {
+  font-size: 12.5px;
+  font-weight: 520;
+  color: var(--text-primary);
+  line-height: 1.35;
+}
+
+.arolia-guide-note {
+  font-size: 11.5px;
+  color: var(--text-muted);
+  line-height: 1.4;
+}
+
+.arolia-guide-code-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 300px;
+  padding: 4px 8px;
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-sm);
+  background: var(--surface-canvas);
+  color: var(--text-secondary);
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition:
+    background var(--motion-micro),
+    border-color var(--motion-micro),
+    color var(--motion-micro);
+}
+
+.arolia-guide-dialog.is-compact .arolia-guide-code-btn {
+  max-width: 100%;
+}
+
+.arolia-guide-code-btn code {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: inherit;
+  color: var(--text-primary);
+}
+
+.arolia-guide-code-btn:hover {
+  background: var(--surface-hover);
+  border-color: var(--border-subtle);
+  color: var(--text-primary);
+}
+
+.arolia-guide-code-btn[data-copied="true"] {
+  border-color: var(--text-accent);
+  color: var(--text-accent);
+}
+
+.arolia-guide-keys {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+  flex-shrink: 0;
+}
+
+.arolia-guide-combo {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.arolia-guide-key-sep {
+  font-size: 11px;
+  color: var(--text-muted);
+  margin: 0 2px;
+}
+
+.arolia-guide-kbd {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 22px;
+  height: 22px;
+  padding: 0 6px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-xs);
+  background: var(--surface-canvas);
+  color: var(--text-primary);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1;
+  box-shadow: 0 1px 0 var(--border-hairline);
+  user-select: none;
+}

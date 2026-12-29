@@ -719,6 +719,32 @@ html[data-window="widget"] #root {
   border-color: transparent;
   color: var(--danger-text);
 }
+.pf-footer-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.pf-footer-help-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-xs);
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  transition: background var(--motion-micro), color var(--motion-micro);
+}
+.pf-footer-help-btn:hover {
+  background: var(--surface-hover);
+  color: var(--text-primary);
+}
+.pf-card .arolia-modal-backdrop {
+  z-index: 95;
+}
 
 /* ---- 弹窗（复用 Arolia 对话框表面与投影语言） ---- */
 .pf-modal-mask {

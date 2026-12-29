@@ -21,6 +21,7 @@ export interface PathBarProps {
   messages: Messages;
   onCopyPath: (path: string) => void;
   onRevealInFileManager: (path: string) => void;
+  onOpenGuide?: () => void;
 }
 
 /** 贴近 macOS SF Symbols `doc.on.doc` 比例的圆润双页复制图标。 */
@@ -63,6 +64,27 @@ function RevealFolderIcon() {
   );
 }
 
+/** 轻量圆圈问号图标，用于唤起语法与快捷键速查指南。 */
+function GuideHelpIcon() {
+  return (
+    <svg
+      width="13.5"
+      height="13.5"
+      viewBox="0 0 16 16"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.35"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <circle cx="8" cy="8" r="6" />
+      <path d="M6.25 6.35a1.85 1.85 0 0 1 3.55.65c0 1.25-1.8 1.55-1.8 2.65" />
+      <circle cx="8" cy="11.75" r="0.55" fill="currentColor" stroke="none" />
+    </svg>
+  );
+}
+
 export function PathBar({
   showPath,
   showCopyPath,
@@ -75,6 +97,7 @@ export function PathBar({
   messages,
   onCopyPath,
   onRevealInFileManager,
+  onOpenGuide,
 }: PathBarProps) {
   const hasRightTools =
     (showCopyPath && Boolean(filePath)) ||
@@ -112,7 +135,7 @@ export function PathBar({
           ))}
       </div>
 
-      {hasRightTools && (
+      {(hasRightTools || onOpenGuide) && (
         <div className="arolia-pathbar-right">
           {showCopyPath && filePath && (
             <Tooltip content={messages.copyPathTooltip} side="top">
@@ -148,6 +171,19 @@ export function PathBar({
               <span className="arolia-pathbar-stat">
                 {messages.wordCountLabel(wordStats.total)}
               </span>
+            </Tooltip>
+          )}
+
+          {onOpenGuide && (
+            <Tooltip content="语法与快捷键指南" side="top">
+              <button
+                type="button"
+                className="arolia-pathbar-action"
+                aria-label="语法与快捷键指南"
+                onClick={onOpenGuide}
+              >
+                <GuideHelpIcon />
+              </button>
             </Tooltip>
           )}
         </div>

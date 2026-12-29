@@ -64,6 +64,7 @@ import { useAppVisuals } from "./state/useAppVisuals";
 import { useFindReplace } from "./state/useFindReplace";
 import { useReadingPositions } from "./state/useReadingPositions";
 import { AboutDialog } from "./shell/AboutDialog";
+import { GuideDialog } from "./shell/GuideDialog";
 import { OutlinePopover } from "./shell/OutlinePopover";
 import { PathBar } from "./shell/PathBar";
 import { SettingsDialog } from "./shell/SettingsDialog";
@@ -111,6 +112,7 @@ export function App() {
   const [activeHeadingIndex, setActiveHeadingIndex] = useState<number | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [aboutOpen, setAboutOpen] = useState(false);
+  const [guideOpen, setGuideOpen] = useState(false);
   const [conflictDiffTabId, setConflictDiffTabId] = useState<string | null>(null);
   const [pendingCloseTabId, setPendingCloseTabId] = useState<string | null>(null);
   const [pendingExitMode, setPendingExitMode] = useState<
@@ -2075,6 +2077,7 @@ export function App() {
         messages={messages}
         onCopyPath={handleCopyPath}
         onRevealInFileManager={handleRevealInFileManager}
+        onOpenGuide={() => setGuideOpen(true)}
       />
 
       <SettingsDialog
@@ -2135,6 +2138,12 @@ export function App() {
         resolvedMotion={resolvedMotion}
         messages={messages}
         onClose={() => setAboutOpen(false)}
+      />
+
+      <GuideDialog
+        open={guideOpen}
+        resolvedMotion={resolvedMotion}
+        onClose={() => setGuideOpen(false)}
       />
 
       {toast && <div className="arolia-toast">{toast}</div>}

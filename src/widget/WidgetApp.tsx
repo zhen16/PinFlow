@@ -12,6 +12,7 @@ import {
   ChevronLeft,
   ChevronRight,
   ChevronUp,
+  CircleHelp,
   Copy,
   FileText,
   FolderOpen,
@@ -56,6 +57,7 @@ import { extractOutline } from "../editor/outline";
 import { TypesetEditor } from "../editor/TypesetEditor";
 import { SourceEditor } from "../editor/SourceEditor";
 import { analyzeWordCount } from "../editor/wordCount";
+import { GuideDialog } from "../shell/GuideDialog";
 import { getMessages } from "../localization/composer";
 import {
   applyRootVisuals,
@@ -136,6 +138,7 @@ export function WidgetApp() {
   const [noteReloadKey, setNoteReloadKey] = useState(0);
   const [noteStatus, setNoteStatus] = useState("已就绪");
   const [copiedFlag, setCopiedFlag] = useState(false);
+  const [guideOpen, setGuideOpen] = useState(false);
   const [scrollToHeading, setScrollToHeading] = useState<{
     headingIndex: number;
     seq: number;
@@ -990,10 +993,21 @@ export function WidgetApp() {
 
                 <footer className="pf-footer">
                   <span>{formatClock(now)}</span>
-                  <span>
-                    {!activeTaskTitle || !isToday ? `${noteStatus} · ` : ""}
-                    {noteWordCount > 0 ? `${noteWordCount} 字` : "Ctrl+/ 切源码"}
-                  </span>
+                  <div className="pf-footer-right">
+                    <span>
+                      {!activeTaskTitle || !isToday ? `${noteStatus} · ` : ""}
+                      {noteWordCount > 0 ? `${noteWordCount} 字` : "Ctrl+/ 切源码"}
+                    </span>
+                    <button
+                      type="button"
+                      className="pf-footer-help-btn"
+                      title="语法与快捷键指南"
+                      aria-label="语法与快捷键指南"
+                      onClick={() => setGuideOpen(true)}
+                    >
+                      <CircleHelp size={13} strokeWidth={1.75} />
+                    </button>
+                  </div>
                 </footer>
               </div>
             )}
@@ -1097,6 +1111,13 @@ export function WidgetApp() {
             </div>
           </div>
         )}
+
+        <GuideDialog
+          open={guideOpen}
+          resolvedMotion={resolvedMotion}
+          compact
+          onClose={() => setGuideOpen(false)}
+        />
       </div>
     </div>
   );
