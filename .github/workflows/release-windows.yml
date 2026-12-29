@@ -1,0 +1,107 @@
+name: Release Windows
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    name: Windows (x64 Portable)
+    runs-on: windows-latest
+
+    steps:
+      - name: 拉取代码
+        uses: actions/checkout@v4
+
+      - name: 安装 Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: 安装 Rust 工具链
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: 缓存 Rust 编译产物
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: "src-tauri -> target"
+
+      - name: 安装前端依赖
+        run: npm ci
+
+      - name: 运行 Rust 单元测试
+        working-directory: src-tauri
+        run: cargo test
+
+      - name: 构建 Release 独立版 PinFlow.exe
+        run: npm run tauri build -- --no-bundle
+
+      - name: 打包绿色便携压缩包并生成 SHA256
+        id: pack
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+
+          if ("${{ github.ref_type }}" -eq "tag") {
+            $tag = "${{ github.ref_name }}"
+          } else {
+            $cargo = Get-Content "src-tauri/Cargo.toml" -Raw
+            if ($cargo -match '(?m)^version\s*=\s*"([^"]+)"') {
+              $tag = "v$($Matches[1])"
+            } else {
+              $tag = "v0.0.0-dev"
+            }
+          }
+
+          $exePath = "src-tauri/target/release/PinFlow.exe"
+          if (-not (Test-Path $exePath)) {
+            throw "未找到编译产物: $exePath"
+          }
+
+          $outDir = "release-artifacts"
+          $stageDir = Join-Path $outDir "PinFlow-$tag-windows-x64"
+          $zipName = "PinFlow-$tag-windows-x64-portable.zip"
+          $zipPath = Join-Path $outDir $zipName
+          $sumPath = Join-Path $outDir "SHA256SUMS.txt"
+
+          New-Item -ItemType Directory -Path $stageDir -Force | Out-Null
+          Copy-Item $exePath -Destination (Join-Path $stageDir "PinFlow.exe")
+          Copy-Item "LICENSE" -Destination (Join-Path $stageDir "LICENSE")
+          Copy-Item "THIRD_PARTY_NOTICES.md" -Destination (Join-Path $stageDir "THIRD_PARTY_NOTICES.md")
+
+          Compress-Archive -Path $stageDir -DestinationPath $zipPath -CompressionLevel Optimal -Force
+
+          $zipHash = (Get-FileHash $zipPath -Algorithm SHA256).Hash
+          $exeHash = (Get-FileHash $exePath -Algorithm SHA256).Hash
+          @(
+            "$zipHash  $zipName"
+            "$exeHash  PinFlow.exe"
+          ) | Set-Content -Path $sumPath -Encoding UTF8
+
+          "zip_path=$zipPath" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          "sum_path=$sumPath" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          "tag=$tag" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+
+      - name: 上传构建产物（Actions Artifact）
+        uses: actions/upload-artifact@v4
+        with:
+          name: PinFlow-${{ steps.pack.outputs.tag }}-windows-x64-portable
+          if-no-files-found: error
+          path: |
+            ${{ steps.pack.outputs.zip_path }}
+            ${{ steps.pack.outputs.sum_path }}
+
+      - name: 发布至 GitHub Releases（仅 v* 标签触发）
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: |
+            ${{ steps.pack.outputs.zip_path }}
+            ${{ steps.pack.outputs.sum_path }}
