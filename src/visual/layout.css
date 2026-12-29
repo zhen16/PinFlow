@@ -1,0 +1,624 @@
+/* ===============================================================================================
+ * 壳体布局与底栏样式 (visual/layout.css)
+ * ===============================================================================================
+ * 职责：定义全窗画布、集成顶栏标签条、工作区滚动容器与底部路径栏的布局与过渡。
+ * 边界：颜色、圆角与动效节拍引用 `tokens.css`；只负责壳体骨架，不写 Markdown 正文排版或浮层控件样式。
+ */
+
+.arolia-app {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  background: var(--surface-canvas);
+  color: var(--text-primary);
+}
+
+/* ---------------------------------------------------------------------------------------------
+ * 单行原生集成顶栏（与画布融为一体，仅在滚动后浮现微弱发丝分割线）
+ * --------------------------------------------------------------------------------------------- */
+.arolia-tabbar {
+  position: relative;
+  z-index: 35;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: var(--tabbar-height);
+  /* 为 macOS 左上角红黄绿交通灯留出宽裕安全区，让标签条远离红绿灯 */
+  padding: 0 14px 0 96px;
+  background: var(--surface-chrome-translucent);
+  backdrop-filter: blur(18px) saturate(160%);
+  -webkit-backdrop-filter: blur(18px) saturate(160%);
+  border-bottom: 1px solid transparent;
+  user-select: none;
+  flex-shrink: 0;
+  transition: border-color var(--motion-micro);
+}
+
+.arolia-tabbar[data-scrolled="true"] {
+  border-bottom-color: var(--border-hairline);
+}
+
+/* Windows / Linux 无左侧交通灯，去掉 96px 留白，右侧窗口控制按钮留出 8px 呼吸间距 */
+:root:not([data-platform="macos"]) .arolia-tabbar {
+  padding: 0 8px 0 10px;
+}
+
+.arolia-tabs-area {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+}
+
+.arolia-tabs-scroll {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: 0 1 auto;
+  min-width: 0;
+  height: 100%;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.arolia-tabs-scroll::-webkit-scrollbar {
+  display: none;
+}
+
+/* 标签超出顶栏宽度时在可滚动侧施加轻渐隐提示，兼容半透明磨砂底色 */
+.arolia-tabs-scroll[data-overflow-left="true"]:not([data-overflow-right="true"]) {
+  -webkit-mask-image: linear-gradient(to right, transparent 0, #000 18px, #000 100%);
+  mask-image: linear-gradient(to right, transparent 0, #000 18px, #000 100%);
+}
+
+.arolia-tabs-scroll[data-overflow-right="true"]:not([data-overflow-left="true"]) {
+  -webkit-mask-image: linear-gradient(to right, #000 0, #000 calc(100% - 18px), transparent 100%);
+  mask-image: linear-gradient(to right, #000 0, #000 calc(100% - 18px), transparent 100%);
+}
+
+.arolia-tabs-scroll[data-overflow-left="true"][data-overflow-right="true"] {
+  -webkit-mask-image: linear-gradient(
+    to right,
+    transparent 0,
+    #000 18px,
+    #000 calc(100% - 18px),
+    transparent 100%
+  );
+  mask-image: linear-gradient(
+    to right,
+    transparent 0,
+    #000 18px,
+    #000 calc(100% - 18px),
+    transparent 100%
+  );
+}
+
+.arolia-drag-spacer {
+  flex: 1 0 24px;
+  min-width: 24px;
+  height: 100%;
+}
+
+.arolia-tab-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  /* 铺满顶栏后允许温和压缩至 120px，避免标题被挤碎；仍装不下时交由容器横向滚动 */
+  min-width: 120px;
+  max-width: 210px;
+  padding: 0 7px 0 11px;
+  border: none;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+  flex: 0 1 auto;
+  user-select: none;
+  -webkit-user-select: none;
+  transform-origin: left center;
+  animation: arolia-tab-in var(--motion-micro-duration) var(--motion-spring);
+  transition:
+    background var(--motion-micro),
+    color var(--motion-micro),
+    transform var(--motion-micro);
+}
+
+.arolia-tabs-scroll[data-reordering="true"] .arolia-tab-pill {
+  animation: none;
+}
+
+.arolia-tabs-scroll[data-reordering="true"] .arolia-tab-close {
+  pointer-events: none;
+}
+
+.arolia-tab-pill[data-closing="true"] {
+  min-width: 0;
+  pointer-events: none;
+  overflow: hidden;
+  animation: arolia-tab-out var(--motion-micro) forwards;
+}
+
+.arolia-tab-pill:hover {
+  background: var(--surface-hover);
+  color: var(--text-primary);
+}
+
+.arolia-tab-pill:active:not([data-dragging="true"]) {
+  transform: scale(0.985);
+}
+
+.arolia-tab-pill[data-active="true"] {
+  background: var(--surface-tab-active);
+  color: var(--text-primary);
+}
+
+/* 拖起中取消 transform 过渡以贴手跟鼠；其余让位标签仍沿用微动效时长平滑让位 */
+.arolia-tab-pill[data-dragging="true"] {
+  position: relative;
+  z-index: 3;
+  background: var(--surface-tab-active);
+  color: var(--text-primary);
+  box-shadow: var(--shadow-tab-drag);
+  cursor: grabbing;
+  transition:
+    background var(--motion-micro),
+    color var(--motion-micro);
+}
+
+.arolia-tab-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.arolia-tab-dirty-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: var(--radius-pill);
+  background: var(--text-accent);
+  flex-shrink: 0;
+}
+
+.arolia-tab-dirty-dot[data-alert="true"] {
+  background: var(--alert-dot);
+}
+
+.arolia-tab-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-xs);
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  flex-shrink: 0;
+  opacity: 0.45;
+  transition:
+    background var(--motion-micro),
+    color var(--motion-micro),
+    opacity var(--motion-micro);
+}
+
+.arolia-tab-pill:hover .arolia-tab-close,
+.arolia-tab-pill[data-active="true"] .arolia-tab-close {
+  opacity: 0.78;
+}
+
+.arolia-tab-close:hover {
+  background: var(--surface-active-press);
+  color: var(--text-primary);
+  opacity: 1;
+}
+
+.arolia-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+  flex-shrink: 0;
+  transition:
+    background var(--motion-micro),
+    color var(--motion-micro),
+    transform var(--motion-micro);
+}
+
+.arolia-icon-btn:hover {
+  background: var(--surface-hover);
+  color: var(--text-primary);
+}
+
+.arolia-icon-btn:active {
+  transform: scale(0.95);
+  background: var(--surface-active-press);
+}
+
+.arolia-icon-btn[data-active="true"] {
+  background: var(--surface-tab-active);
+  color: var(--text-primary);
+}
+
+.arolia-tabbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+}
+
+.arolia-window-controls {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  margin-left: 2px;
+  padding-left: 8px;
+  flex-shrink: 0;
+}
+
+.arolia-window-controls::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 50%;
+  width: 1px;
+  height: 14px;
+  transform: translateY(-50%);
+  background: var(--border-hairline);
+}
+
+.arolia-window-controls .arolia-tooltip-trigger {
+  display: inline-flex;
+}
+
+.arolia-window-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+  transition:
+    background var(--motion-micro),
+    color var(--motion-micro),
+    transform var(--motion-micro);
+}
+
+.arolia-window-btn:hover {
+  background: var(--surface-hover);
+  color: var(--text-primary);
+}
+
+.arolia-window-btn:active {
+  transform: scale(0.95);
+  background: var(--surface-active-press);
+}
+
+.arolia-window-btn-close:hover {
+  background: var(--window-close-hover);
+  color: var(--text-on-accent);
+}
+
+.arolia-window-btn-close:active {
+  transform: scale(0.95);
+  background: var(--window-close-active);
+  color: var(--text-on-accent);
+}
+
+/* ---------------------------------------------------------------------------------------------
+ * 满窗正文工作区与极细原生感悬浮滚动条
+ * --------------------------------------------------------------------------------------------- */
+.arolia-workspace {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.arolia-editor-stage {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.arolia-tab-pane {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.arolia-tab-pane[data-active="false"] {
+  display: none;
+}
+
+.arolia-mode-pane {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.arolia-mode-pane[data-active="true"] {
+  animation: arolia-mode-in var(--motion-micro);
+}
+
+.arolia-mode-pane[data-active="false"] {
+  display: none;
+}
+
+.arolia-scroll-viewport {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 28px 36px 72px;
+  scrollbar-gutter: stable;
+  transition: padding-right var(--motion-panel-ease);
+}
+
+/* 大纲展开时正文始终让位（任何窗口宽度），大纲宽 252px + 边距；源码视图加在内部 .cm-scroller 上以保持滚动条贴齐窗口右缘 */
+.arolia-workspace[data-outline-open="true"] .arolia-scroll-viewport {
+  padding-right: 274px;
+}
+
+.arolia-workspace[data-outline-open="true"] .arolia-source-host .cm-scroller {
+  --cm-pad-right: 274px;
+}
+
+/* 展开大纲且开启行号时，右侧在 274px 基础上同步补偿行号槽额外占用的 24px，保持与排版模式左起点 0px 对齐 */
+.arolia-workspace[data-outline-open="true"] .arolia-source-host .cm-scroller:has(.cm-gutters) {
+  --cm-pad-right: 298px;
+}
+
+/* macOS 沿用系统原生悬浮滚动条（滚动显现、静止渐隐）；仅非 macOS 定制细圆角无箭头滚动条 */
+:root:not([data-platform="macos"]) .arolia-scroll-viewport::-webkit-scrollbar,
+:root:not([data-platform="macos"]) .arolia-source-host .cm-scroller::-webkit-scrollbar,
+:root:not([data-platform="macos"]) .arolia-outline-list::-webkit-scrollbar,
+:root:not([data-platform="macos"]) .arolia-modal-body::-webkit-scrollbar,
+:root:not([data-platform="macos"]) .arolia-diff-body::-webkit-scrollbar {
+  width: 9px;
+  height: 9px;
+}
+
+/* 隐藏 Windows WebView2 默认的上下三角滚动按钮 */
+:root:not([data-platform="macos"]) .arolia-scroll-viewport::-webkit-scrollbar-button,
+:root:not([data-platform="macos"]) .arolia-source-host .cm-scroller::-webkit-scrollbar-button,
+:root:not([data-platform="macos"]) .arolia-outline-list::-webkit-scrollbar-button,
+:root:not([data-platform="macos"]) .arolia-modal-body::-webkit-scrollbar-button,
+:root:not([data-platform="macos"]) .arolia-diff-body::-webkit-scrollbar-button {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
+:root:not([data-platform="macos"]) .arolia-scroll-viewport::-webkit-scrollbar-track,
+:root:not([data-platform="macos"]) .arolia-source-host .cm-scroller::-webkit-scrollbar-track,
+:root:not([data-platform="macos"]) .arolia-outline-list::-webkit-scrollbar-track,
+:root:not([data-platform="macos"]) .arolia-modal-body::-webkit-scrollbar-track,
+:root:not([data-platform="macos"]) .arolia-diff-body::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+:root:not([data-platform="macos"]) .arolia-scroll-viewport::-webkit-scrollbar-thumb,
+:root:not([data-platform="macos"]) .arolia-source-host .cm-scroller::-webkit-scrollbar-thumb,
+:root:not([data-platform="macos"]) .arolia-outline-list::-webkit-scrollbar-thumb,
+:root:not([data-platform="macos"]) .arolia-diff-body::-webkit-scrollbar-thumb {
+  background-color: var(--scrollbar-thumb);
+  border-radius: var(--radius-pill);
+  border: 2px solid transparent;
+  background-clip: content-box;
+  transition: background-color var(--motion-micro);
+}
+
+:root:not([data-platform="macos"]) .arolia-modal-body::-webkit-scrollbar-thumb {
+  background-color: transparent;
+  border-radius: var(--radius-pill);
+  border: 2px solid transparent;
+  background-clip: content-box;
+  transition: background-color var(--motion-micro);
+}
+
+:root:not([data-platform="macos"]) .arolia-modal-body:hover::-webkit-scrollbar-thumb {
+  background-color: var(--scrollbar-thumb);
+}
+
+:root:not([data-platform="macos"]) .arolia-scroll-viewport::-webkit-scrollbar-thumb:hover,
+:root:not([data-platform="macos"]) .arolia-source-host .cm-scroller::-webkit-scrollbar-thumb:hover,
+:root:not([data-platform="macos"]) .arolia-outline-list::-webkit-scrollbar-thumb:hover,
+:root:not([data-platform="macos"]) .arolia-modal-body::-webkit-scrollbar-thumb:hover,
+:root:not([data-platform="macos"]) .arolia-diff-body::-webkit-scrollbar-thumb:hover {
+  background-color: var(--scrollbar-thumb-hover);
+}
+
+/* ---------------------------------------------------------------------------------------------
+ * 底部静默路径栏（左下只读路径 + 右下轻量工具区）
+ * --------------------------------------------------------------------------------------------- */
+.arolia-pathbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  height: var(--pathbar-height);
+  padding: 0 16px;
+  background: var(--surface-canvas);
+  border-top: 1px solid var(--border-hairline);
+  color: var(--text-muted);
+  font-size: 12px;
+  white-space: nowrap;
+  user-select: none;
+  opacity: 0.66;
+  overflow: hidden;
+  flex-shrink: 0;
+  transition:
+    height var(--motion-panel-ease),
+    opacity var(--motion-panel-ease),
+    border-top-color var(--motion-panel-ease),
+    color var(--motion-micro);
+}
+
+.arolia-pathbar[data-visible="false"] {
+  height: 0;
+  opacity: 0;
+  border-top-color: transparent;
+  pointer-events: none;
+}
+
+.arolia-pathbar[data-visible="true"]:hover {
+  opacity: 1;
+}
+
+.arolia-pathbar-left {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.arolia-pathbar-sep {
+  opacity: 0.52;
+}
+
+.arolia-pathbar-current {
+  color: var(--text-secondary);
+  font-weight: 450;
+  transition: color var(--motion-micro);
+}
+
+.arolia-pathbar:hover .arolia-pathbar-current {
+  color: var(--text-primary);
+}
+
+.arolia-pathbar-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.arolia-pathbar-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  height: 20px;
+  padding: 0 5px;
+  border: none;
+  border-radius: var(--radius-xs);
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 11.5px;
+  cursor: pointer;
+  animation: arolia-fade-in var(--motion-micro);
+  transition: background var(--motion-micro), color var(--motion-micro), transform var(--motion-micro);
+}
+
+.arolia-pathbar-action:hover {
+  background: var(--surface-hover);
+  color: var(--text-primary);
+}
+
+.arolia-pathbar-action:active {
+  transform: scale(0.96);
+}
+
+.arolia-pathbar-stat {
+  color: var(--text-muted);
+  font-size: 11.5px;
+  padding-left: 2px;
+  animation: arolia-fade-in var(--motion-micro);
+}
+
+/* ---------------------------------------------------------------------------------------------
+ * 布局动效关键帧（标签开合与双模切换入场）
+ * --------------------------------------------------------------------------------------------- */
+@keyframes arolia-tab-in {
+  from {
+    opacity: 0;
+    transform: translateY(2px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes arolia-tab-out {
+  from {
+    opacity: 1;
+    max-width: 210px;
+    transform: scale(1);
+  }
+  to {
+    opacity: 0;
+    max-width: 0;
+    padding-left: 0;
+    padding-right: 0;
+    margin-right: -4px;
+    transform: scale(0.92);
+  }
+}
+
+@keyframes arolia-mode-in {
+  from {
+    opacity: 0.35;
+    transform: translateY(var(--motion-mode-offset));
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+/* ---------------------------------------------------------------------------------------------
+ * 手动切换浅色/深色外观的表面交叉淡变（跟随系统时交由原生过渡）
+ * --------------------------------------------------------------------------------------------- */
+:root[data-theme-switching="true"] .arolia-app,
+:root[data-theme-switching="true"] .arolia-tabbar,
+:root[data-theme-switching="true"] .arolia-tab-pill {
+  transition-property: background-color, color, border-color, box-shadow;
+  transition-duration: var(--motion-panel-duration);
+  transition-timing-function: var(--motion-ease);
+}
+
+:root[data-theme-switching="true"] .arolia-pathbar {
+  transition:
+    height var(--motion-panel-ease),
+    opacity var(--motion-panel-ease),
+    background-color var(--motion-panel-ease),
+    color var(--motion-panel-ease),
+    border-top-color var(--motion-panel-ease);
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .arolia-tabbar {
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+}

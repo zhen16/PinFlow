@@ -1,71 +1,99 @@
-# PinFlow
+<h1 align="center">PinFlow</h1>
 
-一款面向 Windows 的轻量级桌面效率工具，基于 **Python + PySide6** 打造，将 **「时段待办计划」** 与 **「Typora 风格实时 Markdown 随时记」** 融合进同一个无边框半透明桌面卡片。
+<p align="center">
+  <a href="./LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-838da8?style=flat-square" alt="Apache-2.0"></a>
+  <img src="https://img.shields.io/badge/platform-Windows-5c9e82?style=flat-square" alt="Windows">
+  <a href="https://tauri.app"><img src="https://img.shields.io/badge/built%20with-Tauri%202-24C8DB?style=flat-square" alt="Tauri 2"></a>
+  <a href="https://www.rust-lang.org"><img src="https://img.shields.io/badge/built%20with-Rust-CE422B?style=flat-square" alt="Rust"></a>
+</p>
+
+<p align="center">
+  简体中文 · <a href="./README.en.md">English</a>
+</p>
+
+**PinFlow** 是一款面向桌面端高密度学习与开发节奏的 **双窗口效率工具**：白天以极简无干扰的「置顶悬浮 / 贴桌面底层」小窗管理时段待办与实时 Markdown 随时记，晚上按需一键唤出大屏 Studio 深度整理文档；所有数据以纯本地 JSON 与标准 Markdown 落盘，天然兼容第三方同步与移动端阅读器。
+
+> **架构演进说明**：早期 Python + PySide6 原型版已归档至 Git 标签 `v1-python`。当前主干为 **Tauri 2 + Rust + React 19** 同进程双窗口融合版，大屏 Markdown 编辑器底座基于开源项目 [Ori-Vale/Arolia](https://github.com/Ori-Vale/Arolia)（Apache-2.0）构建。
+
+***
 
 ## 核心特性
 
-### 1. 置顶悬浮 / 贴桌面双模式
-- **一键切换层级**：点击标题栏 `📌 置顶` / `🖥 贴桌面` 按钮，在「始终置顶悬浮」与「贴在桌面底层」之间无缝切换。
-- **不占任务栏、不抢焦点**：贴桌面模式下拦截窗口 Z 序置前事件，点击交互时仍保持在普通工作窗口下方，并通过系统托盘随时唤出。
-- **窗口体验**：支持无边框圆角、自由拖拽、右下角缩放、透明度滑块、双击标题栏折叠收起，自动记忆上次窗口位置与大小。
+### 1. 桌面双层小窗（置顶悬浮 / 贴桌面底层）
+- **Win32 原生层级切换**：支持「置顶悬浮」与「贴桌面底层（不抢占焦点、随桌面驻留）」一键切换；集成系统托盘菜单与折叠收起。
+- **多屏异 DPI 稳定体验**：跨不同缩放倍率显示器拖动自动钳制窗口尺寸，四边与四角自由缩放，窗口几何位置与大小后台防抖持久化。
+- **低噪视觉与昼夜主题联动**：浅色纸白与纯润中性深炭夜间主题，顶栏一键切换并与大屏主窗实时双向同步。
 
-### 2. 时段计划（To-Do）
-- **三段式任务卡片**：支持 `时间段（如 09:00~10:30）` + `任务名` + `目标/备注`，勾选完成自动划线淡化。
-- **当前时段自动高亮**：自动匹配当前系统时间并高亮正在进行的任务，附带「进行中」状态徽章。
-- **快捷添加 & 批量导入**：
-  - 底部输入框回车新增，支持 `19:00~19:30 | 任务 | 目标`、`19:00~19:30 任务` 或纯任务名。
-  - 点击 `导入` 可直接粘贴 Markdown 表格或网页复制的日程表，一键替换或追加。
-- **本地自动保存**：所有状态实时原子写入本地 `data/todos.json`。
+### 2. 时段待办（计划页）
+- **进行中自动聚焦**：解析 `HH:MM~HH:MM` 时间段并自动高亮当前任务；列表自动平滑滚顶定位进行中任务，手动浏览后静置 15 秒自动滑回。
+- **批量导入**：支持直接粘贴 Markdown 表格或 Tab 分隔计划表，一键解析为当日时段任务。
+- **任务直达随记章节**：悬停任意任务卡片即可一键在当天随记中创建或定位同名 `## 任务名` 章节，不再产生按分钟碎裂的重复标题。
+- **轻量清理**：存在已完成条目时自动显示「清除已完成 (N)」。
 
-### 3. 随时记（轻量实时 Markdown）
-- **按天自动归档**：每日记录保存为标准 Markdown 文件（`notes/YYYY-MM-DD.md`），支持顶部日期前后翻阅。
-- **闪念快记 + 自动关联当前任务**：底部输入框敲回车，自动附带当前时间戳与正在进行的计划任务名写入当天文档末尾（同分钟同任务自动归并小节）。
-- **实时排版 / 源码双可写模式（`Ctrl + /` 切换）**：
-  - **实时模式**：标题分级放大着色，无序/多级列表自绘圆点、任务列表自绘可点击复选框、引用自绘左竖线、分隔线自绘横线；行内粗体/斜体/删除线/行内代码/链接按光标所在位置精确显隐符号。
-  - **源码模式**：展示完整原始 Markdown 符号与语法高亮，两种模式下均直接可写并自动防抖保存。
-  - 支持智能回车续写列表/引用、`Tab` / `Shift+Tab` 缩进，以及一键 `复制MD`、`打开` 文件、`目录` 浏览，方便晚间复盘整理。
+### 3. Typora 风格实时 Markdown 随时记 + 按需大屏整理
+- **双模无缝切换**：小窗内嵌 Milkdown 7（所见即所得排版）与 CodeMirror 6（源码编辑），支持 `Ctrl+/` 快捷切源码、`Tab` / `Ctrl+Tab`（或 `Shift+Tab`）多级列表缩进与缩回。
+- **按需大屏 Studio**：默认常驻桌面小窗；点击顶栏「大屏」按钮（带在线状态绿点）或双击关联 `.md` 文件时按需弹出完整 Arolia 大屏编辑器，关闭大屏仅隐藏而不退出小窗。
+- **双窗实时联动**：大屏保存后自动通知小窗热刷新，排版与源码切换在大屏（开/关行号 × 开/关大纲）与小窗下均保持 `0px` 对齐无跳动。
 
-## 目录结构
+### 4. 纯本地文件工作区（零私有锁库）
+工作区默认位于运行目录下的 `workspace/`（已在 `.gitignore` 中忽略，不会误提交个人数据）：
 
 ```text
-PinFlow/
-├── main.py              # 程序入口
-├── storage.py           # 待办 JSON 原子持久化、时段匹配与表格批量解析
-├── notes_store.py       # 按天 Markdown 随记读写与闪念追加
-├── win_layer.py         # Windows 原生窗口层控制（ctypes 调用 user32.dll）
-├── requirements.txt     # 精简依赖（PySide6-Essentials）
-├── run.bat              # Windows 双击无黑框启动脚本
-└── ui/
-    ├── main_window.py   # 无边框主窗口、双标签切换与系统托盘
-    ├── todo_item.py     # 单条待办卡片与自绘复选框
-    ├── import_dialog.py # 单条编辑弹窗与批量表格导入弹窗
-    ├── notes_panel.py   # 随时记面板（日期栏、快捷操作与快记栏）
-    └── live_markdown.py # 纯 Qt 轻量实时 Markdown 编辑器
+workspace/
+├── plans/
+│   └── todos.json          # 当日时段待办、置顶模式与小窗几何状态
+└── notes/
+    └── YYYY-MM-DD.md       # 按天归档的标准 GFM Markdown 随记
 ```
 
-> 运行时生成的个人数据位于 `data/` 与 `notes/` 目录，已在 `.gitignore` 中默认忽略。
+纯文本目录结构便于配合 Syncthing、网盘或原生移动端 Markdown 阅读器直接读写同一份笔记。
 
-## 快速开始
-
-环境要求：Windows 10/11，Python 3.10+。
-
-```powershell
-# 1. 克隆仓库
-git clone https://github.com/zhen16/PinFlow.git
-cd PinFlow
-
-# 2. 创建虚拟环境并安装精简依赖
-python -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -r requirements.txt
-
-# 3. 启动运行（或直接双击 run.bat 无黑框启动）
-.\.venv\Scripts\python.exe main.py
-```
+***
 
 ## 常用快捷键
 
-- `Enter`（底部输入框）：快速添加待办 / 追加带时间与任务名的随记
-- `Ctrl + /`（随时记页面）：切换「实时排版编辑」与「纯 Markdown 源码」模式
-- `Tab` / `Shift + Tab`（随记编辑区）：增加 / 减少缩进与列表层级
-- 双击标题栏：快速折叠 / 展开主窗口
-- 双击待办卡片：打开编辑弹窗
+| 场景 | 快捷键 | 功能 |
+| --- | --- | --- |
+| 小窗 / 大屏编辑区 | `Ctrl+/` | 切换排版视图与源码视图 |
+| 小窗随时记 | `Tab` / `Ctrl+Tab` | 多级列表缩进 / 缩回 |
+| 大屏 Studio | `Ctrl+S` / `Ctrl+Shift+S` | 保存 / 另存为 |
+| 大屏 Studio | `Ctrl+F` / `Ctrl+H` | 查找 / 替换 |
+| 大屏 Studio | `Ctrl+\` | 展开或收起右侧大纲 |
+| 大屏 Studio | `Ctrl+,` | 打开大屏设置 |
+
+***
+
+## 本地开发与构建
+
+### 环境要求
+- Node.js 20+
+- Rust 工具链（`rustup` / `cargo`）与 MSVC C++ Build Tools（Windows）
+- Windows 10/11（系统内置 WebView2）
+
+### 启动开发模式
+
+```powershell
+npm install
+npm run tauri dev
+```
+
+### 前端类型检查、构建与 Rust 单元测试
+
+```powershell
+npm run build
+cd src-tauri
+cargo test
+```
+
+### 构建安装包
+
+```powershell
+npm run tauri build
+```
+
+***
+
+## 致谢与许可
+
+- 本项目采用 [Apache-2.0 License](./LICENSE) 开源。
+- 大屏 Markdown 阅读与编辑底座源自 [Ori-Vale/Arolia](https://github.com/Ori-Vale/Arolia)（Apache-2.0），保留完整版权与第三方开源组件说明，详见 [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md)。

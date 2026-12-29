@@ -1,0 +1,162 @@
+// ===============================================================================================
+// 简体中文文案 (localization/zh_CN)
+// ===============================================================================================
+// 职责：提供简体中文的界面文案表与欢迎引导短文，是该语言全部用户可见内容的唯一来源。
+// 边界：纯文案数据，不做语言解析，也不包含任何界面或业务逻辑。
+
+import { MARKDOWN_EXTENSIONS } from "../bridge/files";
+import type { Messages } from "./composer";
+
+const SUPPORTED_EXTENSIONS_ZH = `${MARKDOWN_EXTENSIONS.slice(0, -1)
+  .map((ext) => `.${ext}`)
+  .join("、")} 或 .${MARKDOWN_EXTENSIONS[MARKDOWN_EXTENSIONS.length - 1]}`;
+
+export const zhCnMessages: Messages = {
+  untitledTab: "未命名.md",
+  welcomeTabTitle: "欢迎",
+  newTabTooltip: "新建文档 (⌘N)",
+  closeTabTooltip: "关闭标签页 (⌘W)",
+  modeTypeset: "排版",
+  modeSource: "源码",
+  outlineTitle: "大纲",
+  outlineToggleTooltip: "大纲 (⌘\\)",
+  outlineEmpty: "当前文档暂无标题",
+  settingsTitle: "设置",
+  settingsToggleTooltip: "设置 (⌘,)",
+  closeLabel: "关闭",
+  windowMinimizeTooltip: "最小化",
+  windowMaximizeTooltip: "最大化",
+  windowRestoreTooltip: "还原窗口",
+  windowCloseTooltip: "关闭",
+  windowControlsAriaLabel: "窗口控制",
+  statusBarAriaLabel: "文档状态栏",
+  appMenuTooltip: "菜单",
+  menuNewTab: "新建文档",
+  menuOpenFile: "打开文件…",
+  menuSave: "保存",
+  menuSaveAs: "另存为…",
+  menuFind: "查找",
+  menuFindReplace: "查找与替换",
+  menuShowWelcome: "显示欢迎页",
+  menuAbout: "关于 Arolia",
+  aboutVersionLabel: (version) => `版本 ${version}`,
+  unsavedDraftPath: "未保存草稿",
+  welcomePathLabel: "",
+  fileListSeparator: "、",
+  unsavedConfirmTitle: (fileName, multiple = false) =>
+    multiple ? "保存对多个文档的更改？" : `保存对「${fileName}」的更改？`,
+  unsavedConfirmMessage: (fileName, multiple = false) =>
+    multiple
+      ? `${fileName} 有尚未保存的更改。如果不保存，这些更改将会丢失。`
+      : "如果不保存，你的更改将会丢失。",
+  unsavedSaveBtn: "保存",
+  unsavedDiscardBtn: "不保存",
+  unsavedCancelBtn: "取消",
+  readErrorPrefix: "无法打开文件：",
+  saveErrorPrefix: "保存失败：",
+  errorUnsupportedFile: `仅支持打开 ${SUPPORTED_EXTENSIONS_ZH} 文件`,
+  errorFileNotFound: "文件已不存在或已被移动",
+  errorPermissionDenied: "没有访问该文件的权限",
+  errorUnopenedFile: "请通过「打开」菜单或拖入窗口来打开此文件",
+  savedToast: "已保存",
+  copyPathTooltip: "拷贝文件路径",
+  copiedPathToast: "已拷贝路径",
+  revealInFileManagerTooltip: "在访达中显示",
+  wordCountLabel: (count) => `共 ${count.toLocaleString()} 字`,
+  wordCountDetailTooltip: (cjk, latin) =>
+    `中文 ${cjk.toLocaleString()} 字 · 英文/数字 ${latin.toLocaleString()} 词`,
+  dropOverlayHint: "拖放至此打开",
+  settingsGroupGeneral: "通用",
+  settingsGroupTypography: "排版",
+  settingsGroupBottomBar: "底部栏",
+  settingThemeLabel: "外观",
+  themeFollowSystem: "跟随系统",
+  themeLight: "浅色",
+  themeDark: "深色",
+  settingLanguageLabel: "语言",
+  languageFollowSystem: "跟随系统",
+  languageZh: "简体中文",
+  languageEn: "English",
+  settingLinkOpenModeLabel: "打开链接",
+  linkOpenCmdClick: "⌘ + 点击",
+  linkOpenSingleClick: "直接点击",
+  linkHintCmdClick: "按住 ⌘ 点击打开",
+  linkHintClick: "点击打开",
+  settingMotionLabel: "动态效果",
+  motionFollowSystem: "跟随系统",
+  motionReduced: "减弱",
+  motionStandard: "标准",
+  motionLively: "灵动",
+  settingQuitWhenLastTabClosesLabel: "没有标签页打开时退出",
+  settingRestoreSessionLabel: "启动时恢复上次打开的标签页",
+  settingRememberReadingPositionLabel: "记住阅读位置",
+  settingAutoSaveLabel: "自动保存",
+  settingAutoSaveDelayLabel: "停止编辑后",
+  autoSaveDelayOff: "关闭",
+  autoSaveDelay1s: "1 秒",
+  autoSaveDelay3s: "3 秒",
+  autoSaveDelay5s: "5 秒",
+  settingAutoSaveOnBlurLabel: "切换标签页或切出窗口时",
+  settingLineNumbersLabel: "源码视图显示行号",
+  settingFontFamilyLabel: "正文字体",
+  fontFamilySans: "无衬线",
+  fontFamilySerif: "衬线",
+  fontFamilyMono: "等宽",
+  settingFontSizeLabel: "正文字号",
+  settingLineHeightLabel: "行高",
+  settingLetterSpacingLabel: "字间距",
+  letterSpacingNormal: "默认",
+  letterSpacingRelaxed: "微松",
+  letterSpacingWide: "舒展",
+  settingLineWidthLabel: "正文栏宽",
+  lineWidthNarrowShort: "较窄",
+  lineWidthStandardShort: "标准",
+  lineWidthWideShort: "较宽",
+  resetTypographyBtn: "恢复默认",
+  settingPathBarLabel: "路径栏",
+  settingCopyPathLabel: "拷贝路径",
+  settingRevealInFileManagerLabel: "在访达中显示",
+  settingWordCountLabel: "字数统计",
+  copyCode: "拷贝",
+  copiedCode: "已拷贝",
+  plainTextLanguage: "纯文本",
+  toggleWrapTooltip: "自动换行",
+  decreaseTooltip: "减小",
+  increaseTooltip: "增大",
+  editorPlaceholder: "开始书写…",
+  externalModifiedNotice: "文件已被其他应用程序修改，当前标签页有未保存的内容",
+  externalDeletedNotice: "原文件已被删除或移动，你仍可重新保存当前内容",
+  externalViewDiffBtn: "查看差异",
+  externalReloadBtn: "重新载入原文件",
+  externalSaveRestoreBtn: "重新保存",
+  externalDismissBtn: "忽略提醒",
+  conflictDiffTitle: (fileName) => `「${fileName}」已被其他应用程序修改`,
+  conflictLegendCurrent: "当前标签页（未保存）",
+  conflictLegendDisk: "原文件（已修改）",
+  conflictSaveCopyBtn: "另存当前内容为新文件",
+  conflictLoadDiskBtn: "重新载入原文件",
+  conflictNoVisibleDiff: "当前标签页与原文件内容一致。",
+  conflictStatsLabel: (removed, added) => `-${removed} / +${added} 行`,
+  findPlaceholder: "查找…",
+  replacePlaceholder: "替换为…",
+  findCaseSensitiveTooltip: "区分大小写",
+  findPreviousTooltip: "上一个 (⇧↩)",
+  findNextTooltip: "下一个 (↩)",
+  findToggleReplaceTooltip: "替换 (⌥⌘F)",
+  findNoMatches: "无结果",
+  replaceOneBtn: "替换",
+  replaceAllBtn: "全部",
+  replaceOneTooltip: "替换当前 (↩)",
+  replaceAllTooltip: "替换全部 (⌘↩)",
+};
+
+/** 简体中文欢迎引导短文，供初始欢迎标签阅读与试写。 */
+export const zhCnWelcome = `# 欢迎使用 Arolia
+
+在这里可以轻松阅读与编辑本地 Markdown 文档。排版视图适合阅读和直接修改，源码视图适合编辑原文。
+
+- \`⌘O\` 打开文档，也可以将文件拖入窗口打开
+- \`⌘/\` 切换排版与源码视图
+- \`⌘S\` 保存；首次保存时需要选择文件名和位置
+- \`⌘\\\` 打开或关闭大纲
+`;
