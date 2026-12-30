@@ -6,6 +6,7 @@
 // 2. 提供系统托盘常驻菜单（显示小窗 / 置顶切换 / 打开今日大屏整理 / 重置小窗位置 / 退出）；
 // 3. 暴露 PinFlow 专用 IPC 命令，打通小窗与 Arolia 大屏主窗的文件白名单授权及实时热同步。
 
+pub mod webdav;
 pub mod win_layer;
 pub mod workspace;
 
@@ -18,16 +19,21 @@ use std::time::Duration;
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Emitter, Manager, State, WindowEvent};
+use webdav::{
+    load_webdav_config_from_dir, run_webdav_sync, save_webdav_config_to_dir,
+    test_webdav_connection, WebDavConfig, WebDavRuntime, WebDavSyncStatus,
+};
 use win_layer::{
     apply_widget_bounds, apply_widget_mode, clamp_widget_position, current_work_area_logical,
     enforce_widget_size_on_monitor, WIDGET_COLLAPSED_HEIGHT, WIDGET_DEFAULT_HEIGHT,
-    WIDGET_DEFAULT_WIDTH, WIDGET_MIN_EXPANDED_HEIGHT,
+    WIDGET_DEFAULT_WIDTH, WIDGET_MIN_EXPANDED_HEIGHT, WIDGET_MIN_WIDTH,
 };
 use workspace::{
-    append_quick_note, ensure_daily_note_file, list_note_days, load_daily_note,
+    append_quick_note, build_plan_window_days, ensure_daily_note_file, list_history_plan_summaries,
+    list_note_days, load_daily_note, load_local_ui_from_workspace, load_state_for_day,
     load_state_from_workspace, note_file_path, notes_dir_path, parse_bulk_todos,
-    resolve_workspace_dir, save_daily_note, save_state_to_workspace, today_day_str, TodoItem,
-    WidgetState,
+    resolve_workspace_dir, save_daily_note, save_local_ui_to_workspace, save_state_for_day,
+    today_day_str, PlanHistorySummary, TodoItem, WidgetState,
 };
 
 /// PinFlow 运行时共享状态（保护跨屏 DPI 变更与折叠切换期间的尺寸记忆，防正反馈暴涨；防抖持久化防拖动卡顿）。
@@ -45,7 +51,7 @@ pub struct PinFlowRuntime {
 
 impl PinFlowRuntime {
     pub fn new(workspace_dir: PathBuf, state: &WidgetState) -> Self {
-        let w = state.geometry.w.max(320.0);
+        let w = state.geometry.w.max(WIDGET_MIN_WIDTH);
         let h = state.geometry.h.max(WIDGET_MIN_EXPANDED_HEIGHT);
         Self {
             workspace_dir: Mutex::new(workspace_dir),
@@ -87,14 +93,21 @@ pub struct DailyNotePayload {
 /// 初始化 PinFlow 工作区、桌面小窗几何/层级、跨屏异 DPI 防护监听及系统托盘。
 pub fn setup_pinflow(app: &AppHandle, has_startup_files: bool) {
     let app_data = app.path().app_data_dir().ok();
+    let config_dir = app.path().config_dir().ok();
     let workspace_dir = resolve_workspace_dir(app_data);
     let initial_state = load_state_from_workspace(&workspace_dir);
 
     let runtime = PinFlowRuntime::new(workspace_dir, &initial_state);
     app.manage(runtime);
+    app.manage(WebDavRuntime::new(config_dir));
 
     setup_widget_window(app, &initial_state);
     let _ = setup_tray(app);
+
+    // 启动 2 秒后若已开启坚果云同步，在后台异步执行一次轻量增量同步
+    schedule_webdav_sync(app, 2_000);
+    // 后台低频自动拉取巡检（每 30 秒静默检查远端是否有移动端新改动，无改动仅发 2 次 PROPFIND）
+    start_webdav_auto_pull_loop(app);
 
     // 若用户通过双击 .md 文件冷启动，则按需弹出大屏；否则启动默认仅显示桌面小窗
     if has_startup_files {
@@ -103,6 +116,90 @@ pub fn setup_pinflow(app: &AppHandle, has_startup_files: bool) {
             let _ = main_win.set_focus();
         }
     }
+}
+
+fn emit_webdav_status(app: &AppHandle, status: &WebDavSyncStatus) {
+    let _ = app.emit("pinflow://webdav-status", status);
+}
+
+fn execute_webdav_sync_and_notify(app: &AppHandle, force: bool) -> Result<String, String> {
+    let dav = app.state::<WebDavRuntime>();
+    let rt = app.state::<PinFlowRuntime>();
+    let ws = rt.workspace_path();
+
+    let cfg = load_webdav_config_from_dir(&dav.config_dir);
+    if !cfg.is_configured() {
+        let status = dav.set_status("idle", "请先填写坚果云账号与应用密码", None);
+        emit_webdav_status(app, &status);
+        return Err("请先填写坚果云账号与应用密码".to_string());
+    }
+    if !force && !cfg.enabled {
+        return Err("自动同步已关闭".to_string());
+    }
+
+    let syncing = dav.set_status("syncing", "正在与坚果云同步...", None);
+    emit_webdav_status(app, &syncing);
+
+    let result = run_webdav_sync(&dav, &ws, force);
+    emit_webdav_status(app, &dav.get_status());
+
+    match result {
+        Ok(out) => {
+            if !out.updated_plan_days.is_empty() {
+                let _ = app.emit("pinflow://plan-days-synced", out.updated_plan_days);
+            }
+            for day in out.updated_note_days {
+                if let Ok(path) = note_file_path(&ws, &day) {
+                    let _ = app.emit(
+                        "pinflow://note-updated",
+                        NoteUpdateEvent {
+                            day,
+                            path: path.to_string_lossy().to_string(),
+                            source: "webdav".to_string(),
+                        },
+                    );
+                }
+            }
+            Ok(out.summary)
+        }
+        Err(err) => Err(err),
+    }
+}
+
+/// 3.5 秒防抖异步调度 WebDAV 增量同步（兼顾跟手度与避开坚果云频率限制）。
+pub fn schedule_webdav_sync(app: &AppHandle, delay_ms: u64) {
+    let dav = app.state::<WebDavRuntime>();
+    let cfg = load_webdav_config_from_dir(&dav.config_dir);
+    if !cfg.enabled || !cfg.is_configured() {
+        return;
+    }
+    let gen = dav.debounce_gen.fetch_add(1, Ordering::SeqCst) + 1;
+    let handle = app.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(delay_ms));
+        let dav = handle.state::<WebDavRuntime>();
+        if dav.debounce_gen.load(Ordering::SeqCst) != gen {
+            return;
+        }
+        let _ = execute_webdav_sync_and_notify(&handle, false);
+    });
+}
+
+fn start_webdav_auto_pull_loop(app: &AppHandle) {
+    let handle = app.clone();
+    std::thread::spawn(move || loop {
+        std::thread::sleep(Duration::from_secs(30));
+        let dav = handle.state::<WebDavRuntime>();
+        let cfg = load_webdav_config_from_dir(&dav.config_dir);
+        if !cfg.enabled || !cfg.is_configured() {
+            continue;
+        }
+        let status = dav.get_status();
+        if status.kind == "syncing" {
+            continue;
+        }
+        let _ = execute_webdav_sync_and_notify(&handle, false);
+    });
 }
 
 fn setup_widget_window(app: &AppHandle, initial: &WidgetState) {
@@ -175,7 +272,7 @@ fn setup_widget_window(app: &AppHandle, initial: &WidgetState) {
                 let logical = phys_size.to_logical::<f64>(scale);
                 let collapsed = rt.collapsed.load(Ordering::SeqCst);
                 // 尺寸上下限已由系统级 set_min_size / set_max_size 硬件钳制，这里绝不再反向 set_size 跟鼠标抢控，彻底消除频闪
-                if !collapsed && logical.width >= 320.0 && logical.height >= WIDGET_MIN_EXPANDED_HEIGHT {
+                if !collapsed && logical.width >= WIDGET_MIN_WIDTH && logical.height >= WIDGET_MIN_EXPANDED_HEIGHT {
                     if let Ok(mut w) = rt.expanded_width.lock() {
                         *w = logical.width;
                     }
@@ -198,6 +295,18 @@ fn setup_widget_window(app: &AppHandle, initial: &WidgetState) {
                     *y = Some(lpos.y);
                 }
                 schedule_geometry_persist(&app_handle);
+            }
+            WindowEvent::Focused(true) => {
+                // 切回桌面小窗时，若距离上次同步超过 10 秒，自动静默拉取移动端最新修改
+                let dav = app_handle.state::<WebDavRuntime>();
+                let status = dav.get_status();
+                let now = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map(|d| d.as_millis() as u64)
+                    .unwrap_or(0);
+                if status.kind != "syncing" && now.saturating_sub(status.last_sync_ms) >= 10_000 {
+                    schedule_webdav_sync(&app_handle, 300);
+                }
             }
             WindowEvent::CloseRequested { api, .. } => {
                 // 小窗被系统请求关闭时先隐藏到托盘，彻底退出走托盘菜单或显式命令
@@ -247,22 +356,22 @@ fn persist_widget_geometry(
 ) {
     let rt = app.state::<PinFlowRuntime>();
     let ws = rt.workspace_path();
-    let mut state = load_state_from_workspace(&ws);
+    let mut ui = load_local_ui_from_workspace(&ws);
     if let Some(vx) = x {
-        state.geometry.x = Some(vx.round());
+        ui.geometry.x = Some(vx.round());
     }
     if let Some(vy) = y {
-        state.geometry.y = Some(vy.round());
+        ui.geometry.y = Some(vy.round());
     }
     if let Some(vw) = w {
-        state.geometry.w = vw.round();
+        ui.geometry.w = vw.round();
     }
     if let Some(vh) = h {
-        if !state.collapsed && vh >= WIDGET_MIN_EXPANDED_HEIGHT {
-            state.geometry.h = vh.round();
+        if !ui.collapsed && vh >= WIDGET_MIN_EXPANDED_HEIGHT {
+            ui.geometry.h = vh.round();
         }
     }
-    let _ = save_state_to_workspace(&ws, &state);
+    let _ = save_local_ui_to_workspace(&ws, &ui);
 }
 
 fn setup_tray(app: &AppHandle) -> tauri::Result<()> {
@@ -353,9 +462,9 @@ fn set_widget_mode_internal(app: &AppHandle, mode: &str) -> Result<String, Strin
     }
 
     let ws = rt.workspace_path();
-    let mut state = load_state_from_workspace(&ws);
-    state.mode = normalized.to_string();
-    save_state_to_workspace(&ws, &state)?;
+    let mut ui = load_local_ui_from_workspace(&ws);
+    ui.mode = normalized.to_string();
+    save_local_ui_to_workspace(&ws, &ui)?;
     Ok(normalized.to_string())
 }
 
@@ -411,16 +520,42 @@ pub fn open_note_in_studio_internal(app: &AppHandle, day: &str) -> Result<String
 // -----------------------------------------------------------------------------------------------
 
 #[tauri::command]
-pub fn pinflow_load_state(rt: State<'_, PinFlowRuntime>) -> WidgetState {
-    load_state_from_workspace(&rt.workspace_path())
+pub fn pinflow_load_state(rt: State<'_, PinFlowRuntime>, day: Option<String>) -> WidgetState {
+    let target = day
+        .as_deref()
+        .map(str::trim)
+        .filter(|d| !d.is_empty())
+        .map(str::to_string)
+        .unwrap_or_else(today_day_str);
+    load_state_for_day(&rt.workspace_path(), &target)
 }
 
 #[tauri::command]
 pub fn pinflow_save_state(
+    app: AppHandle,
     rt: State<'_, PinFlowRuntime>,
     state: WidgetState,
+    day: Option<String>,
 ) -> Result<(), String> {
-    save_state_to_workspace(&rt.workspace_path(), &state)
+    let target = day
+        .as_deref()
+        .map(str::trim)
+        .filter(|d| !d.is_empty())
+        .map(str::to_string)
+        .unwrap_or_else(today_day_str);
+    save_state_for_day(&rt.workspace_path(), &target, &state)?;
+    schedule_webdav_sync(&app, 3_500);
+    Ok(())
+}
+
+#[tauri::command]
+pub fn pinflow_get_plan_window_days(rt: State<'_, PinFlowRuntime>) -> Vec<String> {
+    build_plan_window_days(&rt.workspace_path(), &today_day_str())
+}
+
+#[tauri::command]
+pub fn pinflow_list_plan_history(rt: State<'_, PinFlowRuntime>) -> Vec<PlanHistorySummary> {
+    list_history_plan_summaries(&rt.workspace_path(), &today_day_str())
 }
 
 #[tauri::command]
@@ -461,6 +596,7 @@ pub fn pinflow_save_daily_note(
             source: "widget".to_string(),
         },
     );
+    schedule_webdav_sync(&app, 3_500);
     Ok(path_str)
 }
 
@@ -483,6 +619,7 @@ pub fn pinflow_append_quick_note(
             source: "widget".to_string(),
         },
     );
+    schedule_webdav_sync(&app, 3_500);
     Ok(DailyNotePayload {
         day,
         path: path_str,
@@ -566,9 +703,9 @@ pub fn pinflow_set_widget_collapsed(
     rt.suppressing_resize.store(false, Ordering::SeqCst);
 
     let ws = rt.workspace_path();
-    let mut state = load_state_from_workspace(&ws);
-    state.collapsed = collapsed;
-    save_state_to_workspace(&ws, &state)
+    let mut ui = load_local_ui_from_workspace(&ws);
+    ui.collapsed = collapsed;
+    save_local_ui_to_workspace(&ws, &ui)
 }
 
 #[tauri::command]
@@ -616,10 +753,56 @@ pub fn pinflow_notify_studio_saved(
                             source: "studio".to_string(),
                         },
                     );
+                    schedule_webdav_sync(&app, 3_500);
                 }
             }
         }
     }
+}
+
+#[tauri::command]
+pub fn pinflow_load_webdav_config(dav: State<'_, WebDavRuntime>) -> WebDavConfig {
+    load_webdav_config_from_dir(&dav.config_dir)
+}
+
+#[tauri::command]
+pub fn pinflow_save_webdav_config(
+    app: AppHandle,
+    dav: State<'_, WebDavRuntime>,
+    config: WebDavConfig,
+) -> Result<WebDavConfig, String> {
+    let saved = save_webdav_config_to_dir(&dav.config_dir, &config)?;
+    let status = if saved.is_configured() {
+        if saved.enabled {
+            dav.set_status("idle", "坚果云自动同步已就绪", None)
+        } else {
+            dav.set_status("idle", "手动同步模式（点击立即同步）", None)
+        }
+    } else {
+        dav.set_status("idle", "未配置云同步", None)
+    };
+    emit_webdav_status(&app, &status);
+    Ok(saved)
+}
+
+#[tauri::command]
+pub async fn pinflow_test_webdav(config: WebDavConfig) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || test_webdav_connection(&config))
+        .await
+        .map_err(|e| format!("后台任务异常: {e}"))?
+}
+
+#[tauri::command]
+pub async fn pinflow_sync_webdav_now(app: AppHandle) -> Result<String, String> {
+    let handle = app.clone();
+    tauri::async_runtime::spawn_blocking(move || execute_webdav_sync_and_notify(&handle, true))
+        .await
+        .map_err(|e| format!("同步线程异常: {e}"))?
+}
+
+#[tauri::command]
+pub fn pinflow_get_webdav_status(dav: State<'_, WebDavRuntime>) -> WebDavSyncStatus {
+    dav.get_status()
 }
 
 #[tauri::command]

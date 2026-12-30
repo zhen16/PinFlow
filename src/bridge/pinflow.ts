@@ -27,6 +27,7 @@ export type WidgetLayerMode = "top" | "desktop";
 export interface WidgetState {
   title: string;
   note: string;
+  updated_at?: number;
   mode: WidgetLayerMode;
   opacity: number;
   collapsed: boolean;
@@ -147,24 +148,43 @@ export function parseQuickTodoInput(raw: string): {
   return { time_range: "", title: text, goal: "" };
 }
 
-export async function loadWidgetState(): Promise<WidgetState> {
+export async function loadWidgetState(day?: string): Promise<WidgetState> {
   if (!isTauriRuntime()) {
     return {
       title: "今日计划",
-      note: "专注完成今日核心目标，保持节奏、劳逸结合。",
+      note: "",
       mode: "top",
       opacity: 0.94,
       collapsed: false,
-      geometry: { x: null, y: null, w: 424, h: 640 },
+      geometry: { x: null, y: null, w: 424, h: 482 },
       todos: [],
     };
   }
-  return invoke<WidgetState>("pinflow_load_state");
+  return invoke<WidgetState>("pinflow_load_state", { day: day ?? null });
 }
 
-export async function saveWidgetState(state: WidgetState): Promise<void> {
+export async function saveWidgetState(state: WidgetState, day?: string): Promise<void> {
   if (!isTauriRuntime()) return;
-  await invoke("pinflow_save_state", { state });
+  await invoke("pinflow_save_state", { state, day: day ?? null });
+}
+
+export interface PlanHistorySummary {
+  day: string;
+  total: number;
+  done: number;
+}
+
+export async function getPlanWindowDays(): Promise<string[]> {
+  if (!isTauriRuntime()) {
+    const today = todayDayStr();
+    return [shiftDayStr(today, -2), shiftDayStr(today, -1), today, shiftDayStr(today, 1)];
+  }
+  return invoke<string[]>("pinflow_get_plan_window_days");
+}
+
+export async function listPlanHistory(): Promise<PlanHistorySummary[]> {
+  if (!isTauriRuntime()) return [];
+  return invoke<PlanHistorySummary[]>("pinflow_list_plan_history");
 }
 
 export async function parseBulkTodos(raw: string): Promise<TodoItem[]> {
@@ -273,6 +293,71 @@ export async function listenModeChanged(
 ): Promise<UnlistenFn> {
   if (!isTauriRuntime()) return () => {};
   return listen<WidgetLayerMode>("pinflow://mode-changed", (ev) => handler(ev.payload));
+}
+
+export interface WebDavConfig {
+  enabled: boolean;
+  serverUrl: string;
+  remoteDir: string;
+  username: string;
+  password: string;
+}
+
+export interface WebDavSyncStatus {
+  kind: "idle" | "syncing" | "success" | "rate_limited" | "error" | string;
+  message: string;
+  lastSyncMs: number;
+}
+
+export async function loadWebDavConfig(): Promise<WebDavConfig> {
+  if (!isTauriRuntime()) {
+    return {
+      enabled: false,
+      serverUrl: "https://dav.jianguoyun.com/dav/",
+      remoteDir: "PinFlow",
+      username: "",
+      password: "",
+    };
+  }
+  return invoke<WebDavConfig>("pinflow_load_webdav_config");
+}
+
+export async function saveWebDavConfig(config: WebDavConfig): Promise<WebDavConfig> {
+  if (!isTauriRuntime()) return config;
+  return invoke<WebDavConfig>("pinflow_save_webdav_config", { config });
+}
+
+export async function testWebDavConnection(config: WebDavConfig): Promise<string> {
+  if (!isTauriRuntime()) return "OK";
+  return invoke<string>("pinflow_test_webdav", { config });
+}
+
+export async function syncWebDavNow(): Promise<string> {
+  if (!isTauriRuntime()) return "已是最新";
+  return invoke<string>("pinflow_sync_webdav_now");
+}
+
+export async function getWebDavStatus(): Promise<WebDavSyncStatus> {
+  if (!isTauriRuntime()) {
+    return { kind: "idle", message: "未开启云同步", lastSyncMs: 0 };
+  }
+  return invoke<WebDavSyncStatus>("pinflow_get_webdav_status");
+}
+
+export async function listenWebDavStatus(
+  handler: (status: WebDavSyncStatus) => void
+): Promise<UnlistenFn> {
+  if (!isTauriRuntime()) return () => {};
+  return listen<WebDavSyncStatus>("pinflow://webdav-status", (ev) => handler(ev.payload));
+}
+
+export async function listenPlanDaysSynced(
+  handler: (days: string[]) => void
+): Promise<UnlistenFn> {
+  if (!isTauriRuntime()) return () => {};
+  return listen<string[]>("pinflow://plan-days-synced", (ev) =>
+    handler(Array.isArray(ev.payload) ? ev.payload : [])
+  );
 }
 
 export async function listenConfigUpdated(

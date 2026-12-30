@@ -489,6 +489,8 @@ pub fn run() {
             confirm_app_exit,
             pinflow::pinflow_load_state,
             pinflow::pinflow_save_state,
+            pinflow::pinflow_get_plan_window_days,
+            pinflow::pinflow_list_plan_history,
             pinflow::pinflow_parse_bulk_todos,
             pinflow::pinflow_load_daily_note,
             pinflow::pinflow_save_daily_note,
@@ -503,6 +505,11 @@ pub fn run() {
             pinflow::pinflow_is_studio_visible,
             pinflow::pinflow_show_widget,
             pinflow::pinflow_notify_studio_saved,
+            pinflow::pinflow_load_webdav_config,
+            pinflow::pinflow_save_webdav_config,
+            pinflow::pinflow_test_webdav,
+            pinflow::pinflow_sync_webdav_now,
+            pinflow::pinflow_get_webdav_status,
             pinflow::pinflow_quit_app
         ])
         .build(tauri::generate_context!())

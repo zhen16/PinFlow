@@ -82,6 +82,7 @@ html[data-window="widget"] #root {
 .pf-tabs {
   display: inline-flex;
   align-items: center;
+  flex-shrink: 0;
   padding: 2px;
   gap: 2px;
   border-radius: var(--radius-md);
@@ -95,6 +96,7 @@ html[data-window="widget"] #root {
   font-size: 12px;
   font-weight: 500;
   letter-spacing: -0.005em;
+  white-space: nowrap;
   padding: 4px 10px;
   border-radius: var(--radius-sm);
   cursor: pointer;
@@ -162,6 +164,7 @@ html[data-window="widget"] #root {
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  flex-shrink: 0;
   height: 26px;
   min-width: 26px;
   padding: 0 4px;
@@ -268,6 +271,8 @@ html[data-window="widget"] #root {
   display: flex;
   align-items: flex-start;
   gap: 8px;
+  box-sizing: border-box;
+  min-height: 86px;
   padding: 9px 9px 9px 10px;
   border-radius: var(--radius-md);
   background: var(--surface-sidebar);
@@ -306,7 +311,7 @@ html[data-window="widget"] #root {
 .pf-check {
   width: 16px;
   height: 16px;
-  margin-top: 2px;
+  margin-top: 3px;
   border-radius: var(--radius-xs);
   border: 1.5px solid var(--border-subtle);
   background: transparent;
@@ -338,6 +343,7 @@ html[data-window="widget"] #root {
 .pf-todo-meta {
   display: flex;
   align-items: center;
+  min-height: 22px;
   gap: 6px;
 }
 
@@ -349,8 +355,18 @@ html[data-window="widget"] #root {
   color: var(--text-primary);
   background: var(--surface-segment-track);
   border-radius: var(--radius-xs);
-  padding: 2px 7px;
-  line-height: 18px;
+  padding: 2px 8px;
+  line-height: 19px;
+}
+.pf-time-badge.is-free {
+  font-family: var(--font-sans);
+  font-size: 12.5px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: var(--text-primary);
+  background: var(--surface-segment-track);
+  padding: 2px 10px;
+  line-height: 19px;
 }
 .pf-todo-card.active .pf-time-badge {
   color: var(--text-accent);
@@ -760,6 +776,7 @@ html[data-window="widget"] #root {
 .pf-modal {
   width: 100%;
   max-height: 92%;
+  overflow-y: auto;
   display: flex;
   flex-direction: column;
   gap: 10px;
@@ -836,4 +853,335 @@ html[data-window="widget"] #root {
 .pf-btn-primary:disabled {
   opacity: 0.4;
   cursor: default;
+}
+.pf-btn-danger {
+  padding: 5px 13px;
+  border-radius: var(--radius-sm);
+  border: none;
+  background: var(--danger-text);
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.pf-btn-danger:hover {
+  opacity: 0.88;
+}
+
+/* ---- 计划页 今天 | 明天 双段滑块 + 右侧历史时钟下拉 ---- */
+.pf-plan-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+.pf-plan-seg {
+  flex: 1;
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 3px;
+  padding: 2px;
+  border-radius: var(--radius-md);
+  background: var(--surface-segment-track);
+}
+.pf-plan-day-btn {
+  height: 24px;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background var(--motion-micro), color var(--motion-micro), box-shadow var(--motion-micro);
+}
+.pf-plan-day-btn:hover {
+  color: var(--text-primary);
+}
+.pf-plan-day-btn.active {
+  background: var(--surface-segment-active);
+  color: var(--text-primary);
+  font-weight: 600;
+  box-shadow: var(--shadow-segment);
+}
+.pf-plan-history-banner {
+  flex: 1;
+  height: 28px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 8px 0 10px;
+  border-radius: var(--radius-md);
+  background: var(--surface-segment-track);
+}
+.pf-plan-history-label {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-secondary);
+}
+.pf-plan-back-today {
+  border: none;
+  background: var(--surface-segment-active);
+  color: var(--text-accent);
+  font-size: 11.5px;
+  font-weight: 600;
+  padding: 2px 8px;
+  border-radius: var(--radius-xs);
+  cursor: pointer;
+  box-shadow: var(--shadow-segment);
+}
+.pf-history-wrap {
+  position: relative;
+  flex-shrink: 0;
+}
+.pf-history-btn {
+  width: 28px;
+  height: 28px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  border-radius: var(--radius-md);
+  background: var(--surface-segment-track);
+  color: var(--text-secondary);
+  cursor: pointer;
+  transition: background var(--motion-micro), color var(--motion-micro);
+}
+.pf-history-btn:hover,
+.pf-history-btn.active {
+  background: var(--surface-hover);
+  color: var(--text-accent);
+}
+.pf-history-menu {
+  position: absolute;
+  top: 32px;
+  right: 0;
+  z-index: 60;
+  min-width: 176px;
+  padding: 6px;
+  border-radius: var(--radius-md);
+  background: var(--surface-elevated);
+  border: 1px solid var(--border-subtle);
+  box-shadow: var(--shadow-popover);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.pf-history-menu-title {
+  font-size: 10.5px;
+  color: var(--text-muted);
+  padding: 2px 6px 5px;
+  border-bottom: 1px solid var(--border-hairline);
+  margin-bottom: 2px;
+}
+.pf-history-empty {
+  font-size: 11.5px;
+  color: var(--text-muted);
+  padding: 6px;
+  text-align: center;
+}
+.pf-history-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-primary);
+  font-size: 12px;
+  padding: 6px 8px;
+  cursor: pointer;
+  text-align: left;
+}
+.pf-history-item:hover,
+.pf-history-item.active {
+  background: var(--surface-hover);
+}
+.pf-history-item.active {
+  color: var(--text-accent);
+  font-weight: 600;
+}
+.pf-history-meta {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+/* ---- 底部「+ 添加时段计划」按钮与结构化时间选择控件 ---- */
+.pf-add-bar {
+  flex-shrink: 0;
+  padding-top: 2px;
+}
+.pf-add-trigger {
+  width: 100%;
+  height: 34px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  border: 1px dashed var(--border-subtle);
+  border-radius: var(--radius-md);
+  background: var(--surface-elevated);
+  color: var(--text-secondary);
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background var(--motion-micro), border-color var(--motion-micro), color var(--motion-micro);
+}
+.pf-add-trigger:hover {
+  border-color: var(--text-accent);
+  background: var(--pf-focus-bg);
+  color: var(--text-accent);
+}
+.pf-time-section {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.pf-time-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+.pf-time-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11.5px;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+.pf-time-inputs {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.pf-time-inputs input[type="time"] {
+  flex: 1;
+  background: var(--surface-canvas);
+  color: var(--text-primary);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  padding: 6px 8px;
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  outline: none;
+}
+.pf-time-inputs input[type="time"]:focus {
+  border-color: var(--text-accent);
+}
+.pf-time-sep {
+  color: var(--text-muted);
+  font-weight: 600;
+}
+.pf-duration-chips {
+  display: flex;
+  gap: 6px;
+}
+.pf-dur-chip {
+  flex: 1;
+  height: 24px;
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-xs);
+  background: var(--surface-sidebar);
+  color: var(--text-secondary);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  cursor: pointer;
+  transition: background var(--motion-micro), color var(--motion-micro), border-color var(--motion-micro);
+}
+.pf-dur-chip:hover {
+  border-color: var(--text-accent);
+  color: var(--text-accent);
+  background: var(--pf-focus-bg);
+}
+
+/* ---- 时段块拖拽手柄与拖拽浮起视觉 ---- */
+.pf-drag-handle {
+  flex-shrink: 0;
+  width: 14px;
+  height: 22px;
+  margin-left: -4px;
+  margin-right: -2px;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-xs);
+  background: transparent;
+  color: var(--text-muted);
+  opacity: 0.35;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: grab;
+  touch-action: none;
+  transition: opacity var(--motion-micro), color var(--motion-micro);
+}
+.pf-todo-card:hover .pf-drag-handle,
+.pf-todo-card.is-dragging .pf-drag-handle {
+  opacity: 0.95;
+  color: var(--text-secondary);
+}
+.pf-todo-card.is-dragging {
+  position: relative;
+  z-index: 20;
+  border-color: var(--text-accent);
+  box-shadow: var(--shadow-tab-drag);
+  opacity: 0.96;
+  cursor: grabbing;
+}
+.pf-todo-card.is-dragging .pf-drag-handle {
+  cursor: grabbing;
+  color: var(--text-accent);
+}
+
+/* ---- 坚果云 WebDAV 状态按钮与弹窗细节 ---- */
+.pf-sync-btn.is-success {
+  color: var(--diff-added-text);
+}
+.pf-sync-btn.is-syncing {
+  color: var(--text-accent);
+}
+.pf-sync-btn.is-error,
+.pf-sync-btn.is-rate_limited {
+  color: var(--danger-text);
+}
+@keyframes pf-spin-anim {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+.pf-spin {
+  animation: pf-spin-anim 1s linear infinite;
+}
+.pf-dav-hint {
+  margin: 0;
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+.pf-dav-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--text-primary);
+  cursor: pointer;
+}
+.pf-dav-status-line {
+  font-size: 11.5px;
+  color: var(--text-muted);
+  word-break: break-word;
+}
+.pf-dav-status-line .is-ok {
+  color: var(--diff-added-text);
+}
+.pf-dav-status-line .is-error {
+  color: var(--danger-text);
 }

@@ -10,11 +10,11 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 use tauri::{LogicalPosition, LogicalSize, WebviewWindow};
 
-pub const WIDGET_MIN_WIDTH: f64 = 320.0;
+pub const WIDGET_MIN_WIDTH: f64 = 396.0;
 pub const WIDGET_MAX_WIDTH: f64 = 760.0;
-pub const WIDGET_MIN_EXPANDED_HEIGHT: f64 = 280.0;
+pub const WIDGET_MIN_EXPANDED_HEIGHT: f64 = 390.0;
 pub const WIDGET_DEFAULT_WIDTH: f64 = 424.0;
-pub const WIDGET_DEFAULT_HEIGHT: f64 = 640.0;
+pub const WIDGET_DEFAULT_HEIGHT: f64 = 482.0;
 pub const WIDGET_COLLAPSED_HEIGHT: f64 = 52.0;
 
 static IS_DESKTOP_MODE: AtomicBool = AtomicBool::new(false);

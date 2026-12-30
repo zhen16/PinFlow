@@ -5,50 +5,63 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import {
-  ArrowDown,
-  ArrowUp,
   Check,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
   ChevronUp,
   CircleHelp,
+  Cloud,
+  CloudOff,
   Copy,
   FileText,
   FolderOpen,
+  GripVertical,
+  History,
   Maximize2,
   Monitor,
   Moon,
   Pencil,
   Pin,
   Plus,
+  RefreshCw,
   Sun,
   Trash2,
   Upload,
   X,
 } from "lucide-react";
 import {
+  getWebDavStatus,
   isStudioVisible,
   isTimeRangeActive,
   listenConfigUpdated,
   listenModeChanged,
   listenNoteUpdated,
+  listenPlanDaysSynced,
   listenStudioVisibility,
+  listenWebDavStatus,
   loadDailyNote,
+  loadWebDavConfig,
   loadWidgetState,
+  listPlanHistory,
   normalizeTimeRange,
   openNoteInStudio,
   openNotesDir,
   parseBulkTodos,
-  parseQuickTodoInput,
   quitPinFlowApp,
   saveDailyNote,
+  saveWebDavConfig,
   saveWidgetState,
   setWidgetCollapsed,
   setWidgetMode,
   shiftDayStr,
+  syncWebDavNow,
+  testWebDavConnection,
   todayDayStr,
+  type PlanHistorySummary,
   type TodoItem,
+  type WebDavConfig,
+  type WebDavSyncStatus,
   type WidgetLayerMode,
   type WidgetState,
 } from "../bridge/pinflow";
@@ -88,6 +101,39 @@ function formatClock(now: Date): string {
   return `${hh}:${mm} · ${now.getMonth() + 1}月${now.getDate()}日`;
 }
 
+function formatHistoryDayLabel(day: string, today: string): string {
+  if (day === shiftDayStr(today, -1)) return `${day.slice(5)} 昨天`;
+  return day.slice(5);
+}
+
+function splitTimeRange(raw: string): [string, string] | null {
+  const normalized = normalizeTimeRange(raw);
+  const m = /^(\d{2}:\d{2})~(\d{2}:\d{2})$/.exec(normalized);
+  return m ? [m[1], m[2]] : null;
+}
+
+function addMinutesToHHMM(hhmm: string, deltaMinutes: number): string {
+  const m = /^(\d{1,2}):(\d{2})$/.exec(hhmm.trim());
+  if (!m) return "10:00";
+  const total = ((Number(m[1]) * 60 + Number(m[2]) + deltaMinutes) % 1440 + 1440) % 1440;
+  const hh = String(Math.floor(total / 60)).padStart(2, "0");
+  const mm = String(total % 60).padStart(2, "0");
+  return `${hh}:${mm}`;
+}
+
+function suggestNextTimeRange(todos: TodoItem[]): [string, string] {
+  for (let i = todos.length - 1; i >= 0; i -= 1) {
+    const pair = splitTimeRange(todos[i].time_range);
+    if (pair) {
+      return [pair[1], addMinutesToHHMM(pair[1], 60)];
+    }
+  }
+  const now = new Date();
+  const baseMin = Math.ceil((now.getHours() * 60 + now.getMinutes()) / 30) * 30;
+  const start = addMinutesToHHMM("00:00", baseMin);
+  return [start, addMinutesToHHMM(start, 60)];
+}
+
 /** 在当前 Markdown 大纲中查找同名任务章节（忽略大小写与首尾空格）。 */
 function findTaskHeadingMatch(
   markdown: string,
@@ -118,17 +164,34 @@ export function WidgetApp() {
   const [activeTab, setActiveTab] = useState<"plan" | "notes">("plan");
   const [studioOpen, setStudioOpen] = useState<boolean>(false);
   const [now, setNow] = useState<Date>(() => new Date());
-  const [quickTodo, setQuickTodo] = useState("");
+  const [todayStr, setTodayStr] = useState<string>(() => todayDayStr());
+  const [planDay, setPlanDay] = useState<string>(() => todayDayStr());
+  const [planHistory, setPlanHistory] = useState<PlanHistorySummary[]>([]);
+  const [historyMenuOpen, setHistoryMenuOpen] = useState(false);
 
-  // 编辑 / 批量导入弹窗状态
+  // 新建 / 编辑 / 删除单条计划弹窗状态（结构化时间选择 + 快捷时长 + 删除二次确认）
+  const [todoModalMode, setTodoModalMode] = useState<"create" | "edit" | null>(null);
   const [editingTodo, setEditingTodo] = useState<TodoItem | null>(null);
-  const [editTime, setEditTime] = useState("");
+  const [deletingTodo, setDeletingTodo] = useState<TodoItem | null>(null);
+  const [modalHasTime, setModalHasTime] = useState(true);
+  const [modalStartTime, setModalStartTime] = useState("09:00");
+  const [modalEndTime, setModalEndTime] = useState("10:00");
   const [editTitle, setEditTitle] = useState("");
   const [editGoal, setEditGoal] = useState("");
   const [importOpen, setImportOpen] = useState(false);
   const [importText, setImportText] = useState("");
   const [importPreviewCount, setImportPreviewCount] = useState(0);
   const [importReplace, setImportReplace] = useState(true);
+
+  // 时段块拖拽排序状态（Pointer 驱动，彻底规避 WebView2 原生 drag-drop 冲突）
+  const [draggingTodoId, setDraggingTodoId] = useState<string | null>(null);
+  const [dragOffsetY, setDragOffsetY] = useState(0);
+  const dragSessionRef = useRef<{
+    id: string;
+    lastPointerY: number;
+    moved: boolean;
+    latestTodos: TodoItem[];
+  } | null>(null);
 
   // 随时记状态
   const [noteDay, setNoteDay] = useState<string>(() => todayDayStr());
@@ -139,6 +202,21 @@ export function WidgetApp() {
   const [noteStatus, setNoteStatus] = useState("已就绪");
   const [copiedFlag, setCopiedFlag] = useState(false);
   const [guideOpen, setGuideOpen] = useState(false);
+  const [davOpen, setDavOpen] = useState(false);
+  const [davConfig, setDavConfig] = useState<WebDavConfig>({
+    enabled: false,
+    serverUrl: "https://dav.jianguoyun.com/dav/",
+    remoteDir: "PinFlow",
+    username: "",
+    password: "",
+  });
+  const [davStatus, setDavStatus] = useState<WebDavSyncStatus>({
+    kind: "idle",
+    message: "未开启云同步",
+    lastSyncMs: 0,
+  });
+  const [davBusy, setDavBusy] = useState(false);
+  const [davFeedback, setDavFeedback] = useState<{ text: string; isError: boolean } | null>(null);
   const [scrollToHeading, setScrollToHeading] = useState<{
     headingIndex: number;
     seq: number;
@@ -149,12 +227,16 @@ export function WidgetApp() {
   const latestNoteContentRef = useRef<string>("");
   const latestNoteDayRef = useRef<string>(noteDay);
   latestNoteDayRef.current = noteDay;
+  const latestPlanDayRef = useRef<string>(planDay);
+  latestPlanDayRef.current = planDay;
+  const latestTodayRef = useRef<string>(todayStr);
+  latestTodayRef.current = todayStr;
   const scrollSeqRef = useRef(0);
   const todoCardRefs = useRef<Map<string, HTMLDivElement>>(new Map());
   const lastScrolledActiveKeyRef = useRef<string>("");
   const planReturnTimerRef = useRef<number | null>(null);
   const editingOpenRef = useRef(false);
-  editingOpenRef.current = Boolean(editingTodo || importOpen);
+  editingOpenRef.current = Boolean(todoModalMode || importOpen || deletingTodo);
 
   const messages = useMemo(() => getMessages("zh_CN"), []);
   const resolvedTheme = resolveTheme(appSettings.theme, systemDark);
@@ -212,14 +294,48 @@ export function WidgetApp() {
     return () => unlisten?.();
   }, []);
 
-  // 初始加载待办状态
-  useEffect(() => {
-    void loadWidgetState().then((loaded) => setState(loaded));
+  // 按选定日期加载计划状态与最近 2 天非空历史摘要
+  const reloadPlanForDay = useCallback(async (targetDay: string) => {
+    const [loaded, history] = await Promise.all([
+      loadWidgetState(targetDay),
+      listPlanHistory(),
+    ]);
+    setState(loaded);
+    setPlanHistory(history);
   }, []);
 
-  // 每 15 秒刷新当前时间与活跃任务高亮
   useEffect(() => {
-    const timer = window.setInterval(() => setNow(new Date()), 15_000);
+    void reloadPlanForDay(planDay);
+  }, [planDay, reloadPlanForDay]);
+
+  // 点击外部自动关闭历史下拉菜单
+  useEffect(() => {
+    if (!historyMenuOpen) return;
+    const onPointerDown = (ev: MouseEvent) => {
+      if (!(ev.target as HTMLElement)?.closest(".pf-history-wrap")) {
+        setHistoryMenuOpen(false);
+      }
+    };
+    window.addEventListener("mousedown", onPointerDown);
+    return () => window.removeEventListener("mousedown", onPointerDown);
+  }, [historyMenuOpen]);
+
+  // 每 15 秒刷新当前时间；跨零点自动切换到新的一天，刷新空白今日计划（或提前排好的明天计划）
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      const nextNow = new Date();
+      setNow(nextNow);
+      const nextToday = todayDayStr();
+      if (nextToday !== latestTodayRef.current) {
+        const prevToday = latestTodayRef.current;
+        setTodayStr(nextToday);
+        if (latestPlanDayRef.current === prevToday) {
+          setPlanDay(nextToday);
+        } else {
+          void listPlanHistory().then(setPlanHistory).catch(() => {});
+        }
+      }
+    }, 15_000);
     return () => window.clearInterval(timer);
   }, []);
 
@@ -256,11 +372,14 @@ export function WidgetApp() {
     void fetchDayNote(noteDay, true);
   }, [noteDay, fetchDayNote]);
 
-  // 监听大屏保存事件，实现双向热刷新
+  // 监听大屏保存或 WebDAV 云同步事件，实现双向热刷新（若本地有未落盘输入则不打断）
   useEffect(() => {
     let unlisten: (() => void) | undefined;
     void listenNoteUpdated((ev) => {
-      if (ev.source === "studio" && ev.day === latestNoteDayRef.current) {
+      if ((ev.source === "studio" || ev.source === "webdav") && ev.day === latestNoteDayRef.current) {
+        if (ev.source === "webdav" && noteSaveTimerRef.current !== null) {
+          return;
+        }
         void fetchDayNote(ev.day, true);
       }
     }).then((fn) => {
@@ -268,6 +387,30 @@ export function WidgetApp() {
     });
     return () => unlisten?.();
   }, [fetchDayNote]);
+
+  // 监听坚果云 WebDAV 配置、同步状态与远端按天计划更新
+  useEffect(() => {
+    void loadWebDavConfig().then(setDavConfig).catch(() => {});
+    void getWebDavStatus().then(setDavStatus).catch(() => {});
+    let unlistenStatus: (() => void) | undefined;
+    let unlistenPlan: (() => void) | undefined;
+    void listenWebDavStatus((st) => setDavStatus(st)).then((fn) => {
+      unlistenStatus = fn;
+    });
+    void listenPlanDaysSynced((days) => {
+      if (days.includes(latestPlanDayRef.current)) {
+        void reloadPlanForDay(latestPlanDayRef.current);
+      } else {
+        void listPlanHistory().then(setPlanHistory).catch(() => {});
+      }
+    }).then((fn) => {
+      unlistenPlan = fn;
+    });
+    return () => {
+      unlistenStatus?.();
+      unlistenPlan?.();
+    };
+  }, [reloadPlanForDay]);
 
   // Ctrl+/ 切换排版/源码；Ctrl+Tab 辅助多级列表缩回
   useEffect(() => {
@@ -318,7 +461,10 @@ export function WidgetApp() {
     setState((prev) => {
       if (!prev) return prev;
       const next = updater(prev);
-      void saveWidgetState(next);
+      const day = latestPlanDayRef.current;
+      void saveWidgetState(next, day).then(() => {
+        void listPlanHistory().then(setPlanHistory).catch(() => {});
+      });
       return next;
     });
   }, []);
@@ -336,9 +482,10 @@ export function WidgetApp() {
     }
   };
 
-  // 计算当前正在进行的计划任务（优先取未完成项，用于自动滚顶与随记章节联动）
+  // 仅当查看「今天」计划时计算进行中任务（切到昨天/明天不误亮进行中）
+  const isPlanToday = planDay === todayStr;
   const activeTodo = useMemo(() => {
-    if (!state) return null;
+    if (!state || !isPlanToday) return null;
     let fallback: TodoItem | null = null;
     for (const t of state.todos) {
       if (isTimeRangeActive(t.time_range, now)) {
@@ -347,7 +494,7 @@ export function WidgetApp() {
       }
     }
     return fallback;
-  }, [state, now]);
+  }, [state, now, isPlanToday]);
 
   const activeTodoId = activeTodo?.id ?? "";
   const activeTaskTitle = activeTodo?.title ?? "";
@@ -458,18 +605,15 @@ export function WidgetApp() {
     setActiveTab(tab);
   };
 
-  const handleAddQuickTodo = () => {
-    const parsed = parseQuickTodoInput(quickTodo);
-    if (!parsed.title) return;
-    const item: TodoItem = {
-      id: `${Date.now().toString(16)}${Math.random().toString(16).slice(2, 6)}`,
-      title: parsed.title,
-      time_range: parsed.time_range,
-      goal: parsed.goal,
-      done: false,
-    };
-    persistState((prev) => ({ ...prev, todos: [...prev.todos, item] }));
-    setQuickTodo("");
+  const openCreateModal = () => {
+    const [start, end] = suggestNextTimeRange(state?.todos ?? []);
+    setEditingTodo(null);
+    setModalHasTime(true);
+    setModalStartTime(start);
+    setModalEndTime(end);
+    setEditTitle("");
+    setEditGoal("");
+    setTodoModalMode("create");
   };
 
   const handleToggleTodo = (id: string) => {
@@ -486,39 +630,135 @@ export function WidgetApp() {
     }));
   };
 
-  const handleMoveTodo = (index: number, delta: number) => {
-    persistState((prev) => {
-      const target = index + delta;
-      if (target < 0 || target >= prev.todos.length) return prev;
-      const arr = [...prev.todos];
-      [arr[index], arr[target]] = [arr[target], arr[index]];
-      return { ...prev, todos: arr };
-    });
+  /** 按住时段块左侧抓手上下拖拽实时换位，松手后一次性落盘同步 */
+  const startTodoDrag = (item: TodoItem) => (ev: React.PointerEvent) => {
+    if (ev.button !== 0 || !state) return;
+    ev.preventDefault();
+    ev.stopPropagation();
+
+    dragSessionRef.current = {
+      id: item.id,
+      lastPointerY: ev.clientY,
+      moved: false,
+      latestTodos: [...state.todos],
+    };
+    setDraggingTodoId(item.id);
+    setDragOffsetY(0);
+
+    const onPointerMove = (moveEv: PointerEvent) => {
+      const session = dragSessionRef.current;
+      if (!session) return;
+      const list = session.latestTodos;
+      const curIdx = list.findIndex((t) => t.id === session.id);
+      if (curIdx < 0) return;
+
+      const deltaY = moveEv.clientY - session.lastPointerY;
+      setDragOffsetY((prev) => prev + deltaY);
+      session.lastPointerY = moveEv.clientY;
+
+      // 实时检测指针是否越过相邻卡片中线，立即视觉换位
+      let targetIdx = curIdx;
+      for (let i = 0; i < list.length; i += 1) {
+        if (i === curIdx) continue;
+        const el = todoCardRefs.current.get(list[i].id);
+        if (!el) continue;
+        const rect = el.getBoundingClientRect();
+        const midY = rect.top + rect.height / 2;
+        if (i < curIdx && moveEv.clientY < midY) {
+          targetIdx = i;
+          break;
+        }
+        if (i > curIdx && moveEv.clientY > midY) {
+          targetIdx = i;
+        }
+      }
+
+      if (targetIdx !== curIdx) {
+        const nextList = [...list];
+        const [picked] = nextList.splice(curIdx, 1);
+        nextList.splice(targetIdx, 0, picked);
+        session.latestTodos = nextList;
+        session.moved = true;
+        setDragOffsetY(0);
+        setState((prev) => (prev ? { ...prev, todos: nextList } : prev));
+      }
+    };
+
+    const finishDrag = () => {
+      window.removeEventListener("pointermove", onPointerMove);
+      window.removeEventListener("pointerup", finishDrag);
+      window.removeEventListener("pointercancel", finishDrag);
+      const session = dragSessionRef.current;
+      dragSessionRef.current = null;
+      setDraggingTodoId(null);
+      setDragOffsetY(0);
+      if (session?.moved) {
+        const finalTodos = session.latestTodos;
+        persistState((prev) => ({ ...prev, todos: finalTodos }));
+      }
+    };
+
+    window.addEventListener("pointermove", onPointerMove);
+    window.addEventListener("pointerup", finishDrag);
+    window.addEventListener("pointercancel", finishDrag);
   };
 
   const openEditModal = (item: TodoItem) => {
     setEditingTodo(item);
-    setEditTime(item.time_range);
+    const pair = splitTimeRange(item.time_range);
+    if (pair) {
+      setModalHasTime(true);
+      setModalStartTime(pair[0]);
+      setModalEndTime(pair[1]);
+    } else {
+      const [start, end] = suggestNextTimeRange(state?.todos ?? []);
+      setModalHasTime(false);
+      setModalStartTime(start);
+      setModalEndTime(end);
+    }
     setEditTitle(item.title);
     setEditGoal(item.goal);
+    setTodoModalMode("edit");
   };
 
-  const saveEditModal = () => {
-    if (!editingTodo || !editTitle.trim()) return;
-    persistState((prev) => ({
-      ...prev,
-      todos: prev.todos.map((t) =>
-        t.id === editingTodo.id
-          ? {
-              ...t,
-              time_range: normalizeTimeRange(editTime),
-              title: editTitle.trim(),
-              goal: editGoal.trim(),
-            }
-          : t
-      ),
-    }));
+  const closeTodoModal = () => {
+    setTodoModalMode(null);
     setEditingTodo(null);
+  };
+
+  const saveTodoModal = () => {
+    const cleanTitle = editTitle.trim();
+    if (!cleanTitle) return;
+    const timeRange =
+      modalHasTime && modalStartTime && modalEndTime
+        ? normalizeTimeRange(`${modalStartTime}~${modalEndTime}`)
+        : "";
+
+    if (todoModalMode === "edit" && editingTodo) {
+      persistState((prev) => ({
+        ...prev,
+        todos: prev.todos.map((t) =>
+          t.id === editingTodo.id
+            ? {
+                ...t,
+                time_range: timeRange,
+                title: cleanTitle,
+                goal: editGoal.trim(),
+              }
+            : t
+        ),
+      }));
+    } else {
+      const newItem: TodoItem = {
+        id: `${Date.now().toString(16)}${Math.random().toString(16).slice(2, 6)}`,
+        title: cleanTitle,
+        time_range: timeRange,
+        goal: editGoal.trim(),
+        done: false,
+      };
+      persistState((prev) => ({ ...prev, todos: [...prev.todos, newItem] }));
+    }
+    closeTodoModal();
   };
 
   const handleConfirmImport = async () => {
@@ -714,6 +954,24 @@ export function WidgetApp() {
           )}
 
           <button
+            className={`pf-icon-btn pf-sync-btn is-${davStatus.kind}`}
+            title={`坚果云同步：${davStatus.message}`}
+            onClick={() => {
+              setDavFeedback(null);
+              void loadWebDavConfig().then(setDavConfig).catch(() => {});
+              setDavOpen(true);
+            }}
+          >
+            {davStatus.kind === "syncing" ? (
+              <RefreshCw size={13} className="pf-spin" />
+            ) : davStatus.kind === "error" || davStatus.kind === "rate_limited" ? (
+              <CloudOff size={13} />
+            ) : (
+              <Cloud size={13} />
+            )}
+          </button>
+
+          <button
             className="pf-icon-btn"
             title={resolvedTheme === "dark" ? "切换为浅色主题（同步大屏）" : "切换为夜间主题（同步大屏）"}
             onClick={() => void handleToggleTheme()}
@@ -743,10 +1001,96 @@ export function WidgetApp() {
           <main className={`pf-body ${activeTab === "notes" ? "is-notes" : ""}`}>
             {activeTab === "plan" ? (
               <>
+                {/* 今天 | 明天 双段滑块 + 右侧历史时钟下拉 */}
+                <div className="pf-plan-bar">
+                  {planDay < todayStr ? (
+                    <div className="pf-plan-history-banner">
+                      <span className="pf-plan-history-label">
+                        历史计划 · {formatHistoryDayLabel(planDay, todayStr)}
+                      </span>
+                      <button
+                        className="pf-plan-back-today"
+                        onClick={() => setPlanDay(todayStr)}
+                      >
+                        回今天
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="pf-plan-seg">
+                      <button
+                        className={`pf-plan-day-btn ${planDay === todayStr ? "active" : ""}`}
+                        title={todayStr}
+                        onClick={() => setPlanDay(todayStr)}
+                      >
+                        今天
+                      </button>
+                      <button
+                        className={`pf-plan-day-btn ${
+                          planDay === shiftDayStr(todayStr, 1) ? "active" : ""
+                        }`}
+                        title={shiftDayStr(todayStr, 1)}
+                        onClick={() => setPlanDay(shiftDayStr(todayStr, 1))}
+                      >
+                        明天
+                      </button>
+                    </div>
+                  )}
+
+                  <div className="pf-history-wrap">
+                    <button
+                      className={`pf-history-btn ${
+                        historyMenuOpen || planDay < todayStr ? "active" : ""
+                      }`}
+                      title={
+                        planHistory.length > 0
+                          ? `查看最近 ${planHistory.length} 天历史计划`
+                          : "暂无历史计划"
+                      }
+                      onClick={() => {
+                        void listPlanHistory().then(setPlanHistory).catch(() => {});
+                        setHistoryMenuOpen((v) => !v);
+                      }}
+                    >
+                      <History size={13} />
+                    </button>
+
+                    {historyMenuOpen && (
+                      <div className="pf-history-menu">
+                        <div className="pf-history-menu-title">最近历史计划（最多保留 2 天）</div>
+                        {planHistory.length === 0 ? (
+                          <div className="pf-history-empty">暂无历史记录</div>
+                        ) : (
+                          planHistory.map((h) => (
+                            <button
+                              key={h.day}
+                              className={`pf-history-item ${h.day === planDay ? "active" : ""}`}
+                              onClick={() => {
+                                setPlanDay(h.day);
+                                setHistoryMenuOpen(false);
+                              }}
+                            >
+                              <span>{formatHistoryDayLabel(h.day, todayStr)}</span>
+                              <span className="pf-history-meta">
+                                {h.done}/{h.total}
+                              </span>
+                            </button>
+                          ))
+                        )}
+                      </div>
+                    )}
+                  </div>
+                </div>
+
                 <input
                   className="pf-note-input"
                   value={state.note}
-                  placeholder="添加今日焦点备注..."
+                  placeholder={
+                    isPlanToday
+                      ? "添加今日焦点备注..."
+                      : planDay > todayStr
+                      ? "提前写下明天的焦点目标..."
+                      : `${planDay} 备注...`
+                  }
                   onChange={(e) =>
                     persistState((prev) => ({ ...prev, note: e.target.value }))
                   }
@@ -755,11 +1099,17 @@ export function WidgetApp() {
                 <div className="pf-todo-list" onScroll={schedulePlanAutoReturn}>
                   {state.todos.length === 0 ? (
                     <div className="pf-empty">
-                      还没有任务，可在下方回车添加或点击右上角上传图标批量导入日程表
+                      {isPlanToday
+                        ? "今天还没有计划，可在下方回车添加或点击右上角批量导入"
+                        : planDay > todayStr
+                        ? "明天还是空的，现在就可以提前排好明天的计划"
+                        : `${planDay} 未记录计划（空文件不会占用历史名额）`}
                     </div>
                   ) : (
-                    state.todos.map((item, idx) => {
-                      const active = !item.done && isTimeRangeActive(item.time_range, now);
+                    state.todos.map((item) => {
+                      const active =
+                        isPlanToday && !item.done && isTimeRangeActive(item.time_range, now);
+                      const isDragging = draggingTodoId === item.id;
                       return (
                         <div
                           key={item.id}
@@ -769,10 +1119,23 @@ export function WidgetApp() {
                           }}
                           className={`pf-todo-card ${active ? "active" : ""} ${
                             item.done ? "done" : ""
-                          }`}
+                          } ${isDragging ? "is-dragging" : ""}`}
+                          style={
+                            isDragging
+                              ? { transform: `translateY(${Math.max(-44, Math.min(44, dragOffsetY))}px)` }
+                              : undefined
+                          }
                           onDoubleClick={() => openEditModal(item)}
                         >
                           <span className="pf-accent" />
+                          <button
+                            type="button"
+                            className="pf-drag-handle"
+                            title="按住上下拖动调整顺序"
+                            onPointerDown={startTodoDrag(item)}
+                          >
+                            <GripVertical size={13} />
+                          </button>
                           <button
                             className={`pf-check ${item.done ? "checked" : ""}`}
                             onClick={() => handleToggleTodo(item.id)}
@@ -782,8 +1145,10 @@ export function WidgetApp() {
 
                           <div className="pf-todo-main">
                             <div className="pf-todo-meta">
-                              {item.time_range && (
+                              {item.time_range ? (
                                 <span className="pf-time-badge">{item.time_range}</span>
+                              ) : (
+                                <span className="pf-time-badge is-free">自由时段</span>
                               )}
                               {active && <span className="pf-now-badge">进行中</span>}
                               <div className="pf-todo-actions">
@@ -791,24 +1156,10 @@ export function WidgetApp() {
                                   className="pf-act-btn"
                                   title="切到随时记，直达此任务章节写笔记"
                                   onClick={() =>
-                                    void focusOrCreateTaskSection(item.title, todayDayStr())
+                                    void focusOrCreateTaskSection(item.title, planDay)
                                   }
                                 >
                                   <FileText size={11} />
-                                </button>
-                                <button
-                                  className="pf-act-btn"
-                                  title="上移"
-                                  onClick={() => handleMoveTodo(idx, -1)}
-                                >
-                                  <ArrowUp size={11} />
-                                </button>
-                                <button
-                                  className="pf-act-btn"
-                                  title="下移"
-                                  onClick={() => handleMoveTodo(idx, 1)}
-                                >
-                                  <ArrowDown size={11} />
                                 </button>
                                 <button
                                   className="pf-act-btn"
@@ -820,7 +1171,7 @@ export function WidgetApp() {
                                 <button
                                   className="pf-act-btn danger"
                                   title="删除"
-                                  onClick={() => handleDeleteTodo(item.id)}
+                                  onClick={() => setDeletingTodo(item)}
                                 >
                                   <Trash2 size={11} />
                                 </button>
@@ -835,18 +1186,14 @@ export function WidgetApp() {
                   )}
                 </div>
 
-                <div className="pf-quick-row">
-                  <input
-                    className="pf-quick-input"
-                    value={quickTodo}
-                    placeholder="回车添加，如 19:00~19:30 | 任务 | 目标"
-                    onChange={(e) => setQuickTodo(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter") handleAddQuickTodo();
-                    }}
-                  />
-                  <button className="pf-add-btn" onClick={handleAddQuickTodo} title="添加待办">
-                    <Plus size={15} />
+                <div className="pf-add-bar">
+                  <button
+                    className="pf-add-trigger"
+                    onClick={openCreateModal}
+                    title="添加一条新的时段计划"
+                  >
+                    <Plus size={14} strokeWidth={2.2} />
+                    <span>添加时段计划</span>
                   </button>
                 </div>
 
@@ -1014,27 +1361,71 @@ export function WidgetApp() {
           </main>
         )}
 
-        {/* 编辑单条待办弹窗 */}
-        {editingTodo && (
-          <div className="pf-modal-mask" onClick={() => setEditingTodo(null)}>
+        {/* 新建 / 编辑单条计划弹窗（可视化时间选择 + 快捷时长） */}
+        {todoModalMode && (
+          <div className="pf-modal-mask" onClick={closeTodoModal}>
             <div className="pf-modal" onClick={(e) => e.stopPropagation()}>
-              <h4>编辑待办</h4>
-              <label className="pf-field">
-                时间段（可选）
-                <input
-                  value={editTime}
-                  placeholder="例如 17:00~17:40"
-                  onChange={(e) => setEditTime(e.target.value)}
-                />
-              </label>
+              <h4>{todoModalMode === "edit" ? "编辑时段计划" : "添加时段计划"}</h4>
+
+              <div className="pf-time-section">
+                <div className="pf-time-header">
+                  <span>时间段</span>
+                  <label className="pf-time-toggle">
+                    <input
+                      type="checkbox"
+                      checked={!modalHasTime}
+                      onChange={(e) => setModalHasTime(!e.target.checked)}
+                    />
+                    <span>不限时段</span>
+                  </label>
+                </div>
+                {modalHasTime && (
+                  <>
+                    <div className="pf-time-inputs">
+                      <input
+                        type="time"
+                        value={modalStartTime}
+                        onChange={(e) => setModalStartTime(e.target.value)}
+                      />
+                      <span className="pf-time-sep">~</span>
+                      <input
+                        type="time"
+                        value={modalEndTime}
+                        onChange={(e) => setModalEndTime(e.target.value)}
+                      />
+                    </div>
+                    <div className="pf-duration-chips">
+                      {[
+                        ["+30m", 30],
+                        ["+1h", 60],
+                        ["+1.5h", 90],
+                        ["+2h", 120],
+                      ].map(([label, mins]) => (
+                        <button
+                          key={label as string}
+                          type="button"
+                          className="pf-dur-chip"
+                          onClick={() =>
+                            setModalEndTime(addMinutesToHHMM(modalStartTime, mins as number))
+                          }
+                        >
+                          {label}
+                        </button>
+                      ))}
+                    </div>
+                  </>
+                )}
+              </div>
+
               <label className="pf-field">
                 任务名
                 <input
                   autoFocus
                   value={editTitle}
+                  placeholder="例如：源码阅读 / 完成接口联调"
                   onChange={(e) => setEditTitle(e.target.value)}
                   onKeyDown={(e) => {
-                    if (e.key === "Enter") saveEditModal();
+                    if (e.key === "Enter") saveTodoModal();
                   }}
                 />
               </label>
@@ -1042,22 +1433,50 @@ export function WidgetApp() {
                 目标 / 备注（可选）
                 <input
                   value={editGoal}
+                  placeholder="写下这一时段要达成的具体产出"
                   onChange={(e) => setEditGoal(e.target.value)}
                   onKeyDown={(e) => {
-                    if (e.key === "Enter") saveEditModal();
+                    if (e.key === "Enter") saveTodoModal();
                   }}
                 />
               </label>
               <div className="pf-modal-actions">
-                <button className="pf-btn-secondary" onClick={() => setEditingTodo(null)}>
+                <button className="pf-btn-secondary" onClick={closeTodoModal}>
                   取消
                 </button>
                 <button
                   className="pf-btn-primary"
                   disabled={!editTitle.trim()}
-                  onClick={saveEditModal}
+                  onClick={saveTodoModal}
                 >
-                  保存
+                  {todoModalMode === "edit" ? "保存" : "添加"}
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* 删除单条计划二次确认弹窗（与移动端保持一致） */}
+        {deletingTodo && (
+          <div className="pf-modal-mask" onClick={() => setDeletingTodo(null)}>
+            <div className="pf-modal" onClick={(e) => e.stopPropagation()}>
+              <h4>删除计划</h4>
+              <p className="pf-dav-hint">
+                确定删除「<b>{deletingTodo.title}</b>」吗？
+              </p>
+              <div className="pf-modal-actions">
+                <button className="pf-btn-secondary" onClick={() => setDeletingTodo(null)}>
+                  取消
+                </button>
+                <button
+                  className="pf-btn-danger"
+                  autoFocus
+                  onClick={() => {
+                    handleDeleteTodo(deletingTodo.id);
+                    setDeletingTodo(null);
+                  }}
+                >
+                  删除
                 </button>
               </div>
             </div>
@@ -1106,6 +1525,137 @@ export function WidgetApp() {
                   onClick={() => void handleConfirmImport()}
                 >
                   导入
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* 坚果云 WebDAV 云同步设置弹窗 */}
+        {davOpen && (
+          <div className="pf-modal-mask" onClick={() => !davBusy && setDavOpen(false)}>
+            <div className="pf-modal" onClick={(e) => e.stopPropagation()}>
+              <h4>坚果云 WebDAV 云同步</h4>
+              <p className="pf-dav-hint">
+                在坚果云网页端「账户信息 → 安全选项 → 第三方应用管理」添加应用，填入生成的<b>应用密码</b>（非登录密码）。
+              </p>
+              <label className="pf-dav-toggle">
+                <input
+                  type="checkbox"
+                  checked={davConfig.enabled}
+                  onChange={(e) =>
+                    setDavConfig((prev) => ({ ...prev, enabled: e.target.checked }))
+                  }
+                />
+                <span>启用自动双向同步（关闭则为纯手动，仅点「立即同步」时上传下载）</span>
+              </label>
+              <label className="pf-field">
+                WebDAV 服务器地址
+                <input
+                  value={davConfig.serverUrl}
+                  placeholder="https://dav.jianguoyun.com/dav/"
+                  onChange={(e) =>
+                    setDavConfig((prev) => ({ ...prev, serverUrl: e.target.value }))
+                  }
+                />
+              </label>
+              <label className="pf-field">
+                远端同步目录
+                <input
+                  value={davConfig.remoteDir}
+                  placeholder="PinFlow"
+                  onChange={(e) =>
+                    setDavConfig((prev) => ({ ...prev, remoteDir: e.target.value }))
+                  }
+                />
+              </label>
+              <label className="pf-field">
+                坚果云账号邮箱
+                <input
+                  value={davConfig.username}
+                  placeholder="name@example.com"
+                  onChange={(e) =>
+                    setDavConfig((prev) => ({ ...prev, username: e.target.value }))
+                  }
+                />
+              </label>
+              <label className="pf-field">
+                应用密码
+                <input
+                  type="password"
+                  value={davConfig.password}
+                  placeholder="坚果云第三方应用密码"
+                  onChange={(e) =>
+                    setDavConfig((prev) => ({ ...prev, password: e.target.value }))
+                  }
+                />
+              </label>
+              <div className="pf-dav-status-line">
+                {davFeedback ? (
+                  <span className={davFeedback.isError ? "is-error" : "is-ok"}>
+                    {davFeedback.text}
+                  </span>
+                ) : (
+                  <span>当前状态：{davStatus.message}</span>
+                )}
+              </div>
+              <div className="pf-modal-actions">
+                <button
+                  className="pf-btn-secondary"
+                  disabled={davBusy}
+                  onClick={async () => {
+                    setDavBusy(true);
+                    setDavFeedback(null);
+                    try {
+                      const msg = await testWebDavConnection(davConfig);
+                      setDavFeedback({ text: msg, isError: false });
+                    } catch (err) {
+                      setDavFeedback({ text: String(err), isError: true });
+                    } finally {
+                      setDavBusy(false);
+                    }
+                  }}
+                >
+                  测试连接
+                </button>
+                <button
+                  className="pf-btn-secondary"
+                  disabled={davBusy}
+                  onClick={async () => {
+                    setDavBusy(true);
+                    setDavFeedback(null);
+                    try {
+                      // 保留用户当前的自动同步开关设置，绝不擅自改回开启
+                      const saved = await saveWebDavConfig(davConfig);
+                      setDavConfig(saved);
+                      const msg = await syncWebDavNow();
+                      setDavFeedback({ text: msg, isError: false });
+                    } catch (err) {
+                      setDavFeedback({ text: String(err), isError: true });
+                    } finally {
+                      setDavBusy(false);
+                    }
+                  }}
+                >
+                  立即同步
+                </button>
+                <button
+                  className="pf-btn-primary"
+                  disabled={davBusy}
+                  onClick={async () => {
+                    setDavBusy(true);
+                    try {
+                      const saved = await saveWebDavConfig(davConfig);
+                      setDavConfig(saved);
+                      setDavOpen(false);
+                    } catch (err) {
+                      setDavFeedback({ text: String(err), isError: true });
+                    } finally {
+                      setDavBusy(false);
+                    }
+                  }}
+                >
+                  保存
                 </button>
               </div>
             </div>
