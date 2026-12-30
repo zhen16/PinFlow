@@ -225,6 +225,8 @@ export function WidgetApp() {
 
   const noteSaveTimerRef = useRef<number | null>(null);
   const latestNoteContentRef = useRef<string>("");
+  const loadedNoteDayRef = useRef<string>("");
+  const noteScrollRatioRef = useRef<number>(0);
   const latestNoteDayRef = useRef<string>(noteDay);
   latestNoteDayRef.current = noteDay;
   const latestPlanDayRef = useRef<string>(planDay);
@@ -354,11 +356,17 @@ export function WidgetApp() {
   const fetchDayNote = useCallback(async (day: string, bumpEditor: boolean) => {
     try {
       const payload = await loadDailyNote(day);
+      const sameDay = loadedNoteDayRef.current === day;
+      const unchanged = sameDay && payload.content === latestNoteContentRef.current;
+      if (!sameDay) {
+        noteScrollRatioRef.current = 0;
+      }
+      loadedNoteDayRef.current = day;
       latestNoteContentRef.current = payload.content;
       setNotePath(payload.path);
       setNoteContent(payload.content);
       setNoteStatus(payload.content.trim() ? "已保存" : "空白");
-      if (bumpEditor) {
+      if (bumpEditor && !unchanged) {
         setNoteReloadKey((k) => k + 1);
       }
       return payload.content;
@@ -1315,6 +1323,7 @@ export function WidgetApp() {
                     <TypesetEditor
                       key={`ts-${noteDay}-${noteReloadKey}`}
                       initialContent={noteContent}
+                      initialScrollRatio={noteScrollRatioRef.current}
                       scrollToHeading={scrollToHeading}
                       linkOpenMode="cmd_click"
                       documentPath={notePath || null}
@@ -1322,17 +1331,24 @@ export function WidgetApp() {
                       onActiveHeadingChange={NOOP}
                       onOpenLocalPath={NOOP}
                       onScrollChange={NOOP}
+                      onScrollRatioChange={(ratio) => {
+                        noteScrollRatioRef.current = ratio;
+                      }}
                       onChange={handleNoteChange}
                     />
                   ) : (
                     <SourceEditor
                       key={`src-${noteDay}-${noteReloadKey}`}
                       initialContent={noteContent}
+                      initialScrollRatio={noteScrollRatioRef.current}
                       showLineNumbers={false}
                       scrollToLine={scrollToLine}
                       outlineItems={noteOutline}
                       onActiveHeadingChange={NOOP}
                       onScrollChange={NOOP}
+                      onScrollRatioChange={(ratio) => {
+                        noteScrollRatioRef.current = ratio;
+                      }}
                       onChange={handleNoteChange}
                     />
                   )}
