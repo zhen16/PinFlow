@@ -1,6 +1,6 @@
 [package]
 name = "pinflow"
-version = "0.1.0"
+version = "0.2.0"
 description = "Desktop floating/pinned todo & quick Markdown notes integrated with Arolia full-screen editor."
 authors = ["zhen16", "Ori Vale"]
 license = "Apache-2.0"

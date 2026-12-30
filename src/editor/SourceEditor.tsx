@@ -18,8 +18,8 @@ import {
 import { defaultKeymap, history, historyKeymap, indentWithTab } from "@codemirror/commands";
 import { HighlightStyle, syntaxHighlighting } from "@codemirror/language";
 import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
-import { languages } from "@codemirror/language-data";
 import { tags } from "@lezer/highlight";
+import { resolveCodeLanguage } from "./codeHighlight";
 import type { OutlineItem } from "./outline";
 import {
   findStringRanges,
@@ -140,7 +140,69 @@ const aroliaHighlight = HighlightStyle.define([
   { tag: tags.url, color: "var(--text-accent)" },
   { tag: tags.quote, color: "var(--text-secondary)" },
   { tag: [tags.monospace, tags.processingInstruction], color: "var(--text-secondary)" },
-  { tag: [tags.meta, tags.comment], color: "var(--text-muted)" },
+  { tag: tags.meta, color: "var(--text-muted)" },
+  { tag: [tags.comment, tags.lineComment, tags.blockComment, tags.docComment], color: "var(--syntax-comment)", fontStyle: "italic" },
+  {
+    tag: [
+      tags.keyword,
+      tags.controlKeyword,
+      tags.definitionKeyword,
+      tags.moduleKeyword,
+      tags.operatorKeyword,
+      tags.modifier,
+      tags.self,
+    ],
+    color: "var(--syntax-keyword)",
+    fontWeight: "500",
+  },
+  {
+    tag: [tags.typeName, tags.className, tags.namespace, tags.standard(tags.typeName)],
+    color: "var(--syntax-type)",
+  },
+  {
+    tag: [
+      tags.function(tags.variableName),
+      tags.function(tags.propertyName),
+      tags.function(tags.definition(tags.variableName)),
+      tags.function(tags.definition(tags.propertyName)),
+    ],
+    color: "var(--syntax-function)",
+  },
+  {
+    tag: [tags.string, tags.special(tags.string), tags.character, tags.attributeValue],
+    color: "var(--syntax-string)",
+  },
+  {
+    tag: [
+      tags.number,
+      tags.integer,
+      tags.float,
+      tags.bool,
+      tags.null,
+      tags.atom,
+      tags.constant(tags.variableName),
+      tags.constant(tags.propertyName),
+    ],
+    color: "var(--syntax-number)",
+  },
+  { tag: [tags.annotation, tags.macroName], color: "var(--syntax-annotation)" },
+  { tag: [tags.propertyName, tags.attributeName], color: "var(--syntax-property)" },
+  { tag: tags.tagName, color: "var(--syntax-tag)" },
+  { tag: [tags.regexp, tags.escape], color: "var(--syntax-regexp)" },
+  {
+    tag: [
+      tags.operator,
+      tags.arithmeticOperator,
+      tags.logicOperator,
+      tags.bitwiseOperator,
+      tags.compareOperator,
+      tags.updateOperator,
+      tags.definitionOperator,
+      tags.typeOperator,
+      tags.controlOperator,
+    ],
+    color: "var(--syntax-operator)",
+  },
 ]);
 
 export function SourceEditor({
@@ -258,7 +320,7 @@ export function SourceEditor({
         highlightActiveLine(),
         EditorView.lineWrapping,
         findDecorationsField,
-        markdown({ base: markdownLanguage, codeLanguages: languages }),
+        markdown({ base: markdownLanguage, codeLanguages: resolveCodeLanguage }),
         syntaxHighlighting(aroliaHighlight),
         aroliaTheme,
         keymap.of([indentWithTab, ...defaultKeymap, ...historyKeymap]),

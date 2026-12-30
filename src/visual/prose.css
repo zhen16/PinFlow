@@ -137,7 +137,7 @@
 }
 
 :root:not([data-platform="macos"]) .arolia-codeblock-pre::-webkit-scrollbar {
-  height: 8px;
+  height: 10px;
 }
 
 :root:not([data-platform="macos"]) .arolia-codeblock-pre::-webkit-scrollbar-button {
@@ -151,7 +151,7 @@
 }
 
 :root:not([data-platform="macos"]) .arolia-codeblock-pre::-webkit-scrollbar-thumb {
-  background-color: transparent;
+  background-color: var(--scrollbar-thumb);
   border-radius: var(--radius-pill);
   border: 2px solid transparent;
   background-clip: content-box;
@@ -159,7 +159,7 @@
 }
 
 :root:not([data-platform="macos"]) .arolia-codeblock-pre:hover::-webkit-scrollbar-thumb {
-  background-color: var(--scrollbar-thumb);
+  background-color: var(--scrollbar-thumb-hover);
 }
 
 .arolia-typeset-host .ProseMirror .arolia-codeblock[data-wrap="true"] .arolia-codeblock-pre {
@@ -172,6 +172,53 @@
   border: none;
   background: transparent;
   font-size: inherit;
+}
+
+/* 代码块词法高亮（消费 tokens.css 浅/深色语法语义令牌，不干扰光标与选区） */
+.arolia-codeblock-code .hl-keyword {
+  color: var(--syntax-keyword);
+  font-weight: 500;
+}
+
+.arolia-codeblock-code .hl-type {
+  color: var(--syntax-type);
+}
+
+.arolia-codeblock-code .hl-function {
+  color: var(--syntax-function);
+}
+
+.arolia-codeblock-code .hl-string {
+  color: var(--syntax-string);
+}
+
+.arolia-codeblock-code .hl-number {
+  color: var(--syntax-number);
+}
+
+.arolia-codeblock-code .hl-comment {
+  color: var(--syntax-comment);
+  font-style: italic;
+}
+
+.arolia-codeblock-code .hl-annotation {
+  color: var(--syntax-annotation);
+}
+
+.arolia-codeblock-code .hl-property {
+  color: var(--syntax-property);
+}
+
+.arolia-codeblock-code .hl-tag {
+  color: var(--syntax-tag);
+}
+
+.arolia-codeblock-code .hl-regexp {
+  color: var(--syntax-regexp);
+}
+
+.arolia-codeblock-code .hl-operator {
+  color: var(--syntax-operator);
 }
 
 /* ---------------------------------------------------------------------------------------------

@@ -103,6 +103,18 @@
   --banner-alert-pulse: rgba(37, 99, 235, 0.075);
   --caret-color: #2563eb;
 
+  --syntax-keyword: #cf222e;
+  --syntax-type: #953800;
+  --syntax-function: #6639ba;
+  --syntax-string: #0a7b4f;
+  --syntax-number: #0550ae;
+  --syntax-comment: #6e7781;
+  --syntax-annotation: #9a6700;
+  --syntax-property: #0550ae;
+  --syntax-tag: #116329;
+  --syntax-regexp: #116329;
+  --syntax-operator: #4b5563;
+
   --pf-focus-bg: rgba(37, 99, 235, 0.06);
   --pf-focus-border: rgba(37, 99, 235, 0.18);
   --pf-focus-text: #1d4ed8;
@@ -174,6 +186,18 @@
   --alert-dot: #e5b567;
   --banner-alert-pulse: rgba(255, 255, 255, 0.07);
   --caret-color: #d4d4dc;
+
+  --syntax-keyword: #ff7b72;
+  --syntax-type: #ffa657;
+  --syntax-function: #d2a8ff;
+  --syntax-string: #7ee787;
+  --syntax-number: #79c0ff;
+  --syntax-comment: #8b949e;
+  --syntax-annotation: #e3b341;
+  --syntax-property: #79c0ff;
+  --syntax-tag: #7ee787;
+  --syntax-regexp: #a5d6ff;
+  --syntax-operator: #a8b0bc;
 
   --pf-focus-bg: rgba(94, 155, 255, 0.085);
   --pf-focus-border: rgba(94, 155, 255, 0.22);

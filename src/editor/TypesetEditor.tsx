@@ -53,6 +53,7 @@ import {
   splitFrontmatter,
   type FrontmatterJoinState,
 } from "./frontmatter";
+import { LANGUAGE_DISPLAY_NAMES, createCodeHighlightPlugin } from "./codeHighlight";
 
 export interface TypesetEditorProps {
   initialContent: string;
@@ -114,34 +115,6 @@ function isConstructMatch(
   return items.some((item) => stack.includes(item));
 }
 
-const LANGUAGE_DISPLAY_NAMES: Record<string, string> = {
-  ts: "TypeScript",
-  typescript: "TypeScript",
-  tsx: "TSX",
-  js: "JavaScript",
-  javascript: "JavaScript",
-  jsx: "JSX",
-  rs: "Rust",
-  rust: "Rust",
-  md: "Markdown",
-  markdown: "Markdown",
-  sh: "Shell",
-  bash: "Shell",
-  zsh: "Shell",
-  shell: "Shell",
-  py: "Python",
-  python: "Python",
-  json: "JSON",
-  yaml: "YAML",
-  yml: "YAML",
-  toml: "TOML",
-  css: "CSS",
-  html: "HTML",
-  sql: "SQL",
-  dart: "Dart",
-  go: "Go",
-};
-
 const SVG_NS = "http://www.w3.org/2000/svg";
 
 function createSvgIcon(paths: string[], size = 12): SVGSVGElement {
@@ -179,7 +152,8 @@ function formatCodeLanguage(raw: unknown, fallback: string): string {
     return fallback;
   }
   const trimmed = String(raw).trim();
-  return LANGUAGE_DISPLAY_NAMES[trimmed.toLowerCase()] ?? trimmed;
+  const primaryToken = trimmed.split(/\s+/)[0] ?? trimmed;
+  return LANGUAGE_DISPLAY_NAMES[primaryToken.toLowerCase()] ?? trimmed;
 }
 
 /**
@@ -292,6 +266,26 @@ function createCodeBlockNodeView(getMessages: () => Messages): NodeViewConstruct
     code.className = "arolia-codeblock-code";
     pre.appendChild(code);
 
+    const handlePreWheel = (event: WheelEvent) => {
+      if (!event.shiftKey || wrapped) {
+        return;
+      }
+      const maxScrollLeft = pre.scrollWidth - pre.clientWidth;
+      if (maxScrollLeft <= 1) {
+        return;
+      }
+      const delta = Math.abs(event.deltaY) >= Math.abs(event.deltaX) ? event.deltaY : event.deltaX;
+      if (delta === 0) {
+        return;
+      }
+      const nextLeft = Math.max(0, Math.min(maxScrollLeft, pre.scrollLeft + delta));
+      if (nextLeft !== pre.scrollLeft) {
+        pre.scrollLeft = nextLeft;
+        event.preventDefault();
+      }
+    };
+    pre.addEventListener("wheel", handlePreWheel, { passive: false });
+
     dom.append(header, pre);
 
     return {
@@ -319,6 +313,7 @@ function createCodeBlockNodeView(getMessages: () => Messages): NodeViewConstruct
         return !code.contains(mutation.target);
       },
       destroy() {
+        pre.removeEventListener("wheel", handlePreWheel);
         if (copyResetTimer !== null) {
           window.clearTimeout(copyResetTimer);
         }
@@ -615,7 +610,7 @@ interface CaretRefs {
 function createCaretPlugin(refs: CaretRefs): Plugin {
   let lastKey = "";
 
-  const sync = (view: EditorView) => {
+  const sync = (view: EditorView, revealInCodeBlock = false) => {
     const caret = refs.caret();
     const stage = refs.stage();
     if (!caret || !stage) {
@@ -640,6 +635,41 @@ function createCaretPlugin(refs: CaretRefs): Plugin {
 
     const { node } = view.domAtPos(selection.from);
     const element = node instanceof Element ? node : node.parentElement;
+
+    // 代码块存在横向溢出时：选区/键盘移动自动把光标滚入可见区域，手动滚出视野则隐藏自绘光标防飘出卡片
+    const codePre = element?.closest<HTMLElement>(".arolia-codeblock-pre") ?? null;
+    if (codePre && codePre.scrollWidth > codePre.clientWidth) {
+      const preRect = codePre.getBoundingClientRect();
+      if (revealInCodeBlock) {
+        const pad = 20;
+        if (coords.left > preRect.right - pad) {
+          codePre.scrollLeft += coords.left - (preRect.right - pad);
+          try {
+            coords = view.coordsAtPos(selection.from);
+          } catch {
+            caret.dataset.visible = "false";
+            return;
+          }
+        } else if (coords.left < preRect.left + pad) {
+          codePre.scrollLeft = Math.max(
+            0,
+            codePre.scrollLeft - (preRect.left + pad - coords.left)
+          );
+          try {
+            coords = view.coordsAtPos(selection.from);
+          } catch {
+            caret.dataset.visible = "false";
+            return;
+          }
+        }
+      }
+      if (coords.left < preRect.left - 1 || coords.left > preRect.right + 1) {
+        caret.dataset.visible = "false";
+        lastKey = "";
+        return;
+      }
+    }
+
     const fontSize = element ? parseFloat(getComputedStyle(element).fontSize) || 16 : 16;
     const height = Math.round(fontSize * CARET_HEIGHT_RATIO);
 
@@ -665,34 +695,43 @@ function createCaretPlugin(refs: CaretRefs): Plugin {
     props: {
       handleDOMEvents: {
         focus: (view) => {
-          requestAnimationFrame(() => sync(view));
+          requestAnimationFrame(() => sync(view, true));
           return false;
         },
         blur: (view) => {
-          requestAnimationFrame(() => sync(view));
+          requestAnimationFrame(() => sync(view, false));
           return false;
         },
         compositionstart: (view) => {
           refs.setComposing(true);
-          sync(view);
+          sync(view, false);
           return false;
         },
         compositionend: (view) => {
           refs.setComposing(false);
-          requestAnimationFrame(() => sync(view));
+          requestAnimationFrame(() => sync(view, true));
           return false;
         },
       },
     },
     view(editorView) {
       const stage = refs.stage();
-      const resizeObserver = stage ? new ResizeObserver(() => sync(editorView)) : null;
+      const resizeObserver = stage ? new ResizeObserver(() => sync(editorView, false)) : null;
       if (stage && resizeObserver) {
         resizeObserver.observe(stage);
       }
+      const handleNestedScroll = () => sync(editorView, false);
+      editorView.dom.addEventListener("scroll", handleNestedScroll, true);
       return {
-        update: (view) => sync(view),
+        update: (view, prevState) => {
+          const selectionOrDocChanged =
+            !prevState ||
+            !view.state.selection.eq(prevState.selection) ||
+            view.state.doc !== prevState.doc;
+          sync(view, selectionOrDocChanged);
+        },
         destroy: () => {
+          editorView.dom.removeEventListener("scroll", handleNestedScroll, true);
           resizeObserver?.disconnect();
           const caret = refs.caret();
           if (caret) {
@@ -1020,6 +1059,7 @@ export function TypesetEditor({
             },
           }),
           createShortColumnPlugin(),
+          createCodeHighlightPlugin(),
           createFindHighlightPlugin(onFindSummaryChangeRef),
           createCaretPlugin({
             caret: () => caretRef.current,
