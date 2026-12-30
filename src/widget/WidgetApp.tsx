@@ -595,9 +595,22 @@ export function WidgetApp() {
     setState((prev) => (prev ? { ...prev, mode: applied } : prev));
   };
 
+  const ensureExpanded = useCallback(async () => {
+    if (!state?.collapsed) return;
+    await setWidgetCollapsed(false);
+    setState((prev) => (prev ? { ...prev, collapsed: false } : prev));
+  }, [state?.collapsed]);
+
   const handleToggleCollapse = async () => {
     if (!state) return;
     const next = !state.collapsed;
+    if (next) {
+      setImportOpen(false);
+      setDavOpen(false);
+      setTodoModalMode(null);
+      setDeletingTodo(null);
+      setGuideOpen(false);
+    }
     await setWidgetCollapsed(next);
     setState((prev) => (prev ? { ...prev, collapsed: next } : prev));
   };
@@ -606,11 +619,20 @@ export function WidgetApp() {
     if (activeTab === "notes" && tab === "plan") {
       await flushPendingNoteSave();
     }
-    if (state?.collapsed) {
-      await setWidgetCollapsed(false);
-      setState((prev) => (prev ? { ...prev, collapsed: false } : prev));
-    }
+    await ensureExpanded();
     setActiveTab(tab);
+  };
+
+  const handleOpenImportModal = async () => {
+    await ensureExpanded();
+    setImportOpen(true);
+  };
+
+  const handleOpenDavModal = async () => {
+    await ensureExpanded();
+    setDavFeedback(null);
+    void loadWebDavConfig().then(setDavConfig).catch(() => {});
+    setDavOpen(true);
   };
 
   const openCreateModal = () => {
@@ -820,10 +842,7 @@ export function WidgetApp() {
       }
 
       if (activeTab !== "notes") {
-        if (state?.collapsed) {
-          await setWidgetCollapsed(false);
-          setState((prev) => (prev ? { ...prev, collapsed: false } : prev));
-        }
+        await ensureExpanded();
         setActiveTab("notes");
       }
 
@@ -854,7 +873,7 @@ export function WidgetApp() {
         }, 120);
       }
     },
-    [activeTab, fetchDayNote, flushPendingNoteSave, state?.collapsed]
+    [activeTab, ensureExpanded, fetchDayNote, flushPendingNoteSave]
   );
 
   const handleCopyMd = async () => {
@@ -945,7 +964,7 @@ export function WidgetApp() {
             <button
               className="pf-icon-btn"
               title="批量粘贴表格导入日程"
-              onClick={() => setImportOpen(true)}
+              onClick={() => void handleOpenImportModal()}
             >
               <Upload size={13} />
             </button>
@@ -964,11 +983,7 @@ export function WidgetApp() {
           <button
             className={`pf-icon-btn pf-sync-btn is-${davStatus.kind}`}
             title={`坚果云同步：${davStatus.message}`}
-            onClick={() => {
-              setDavFeedback(null);
-              void loadWebDavConfig().then(setDavConfig).catch(() => {});
-              setDavOpen(true);
-            }}
+            onClick={() => void handleOpenDavModal()}
           >
             {davStatus.kind === "syncing" ? (
               <RefreshCw size={13} className="pf-spin" />
