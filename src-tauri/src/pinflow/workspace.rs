@@ -774,6 +774,11 @@ pub fn build_daily_header(day: &str) -> String {
     format!("# {day} 学习随记\n\n")
 }
 
+pub fn is_blank_or_default_daily_note(day: &str, content: &str) -> bool {
+    let trimmed = content.trim();
+    trimmed.is_empty() || trimmed == format!("# {day} 学习随记")
+}
+
 pub fn load_daily_note(workspace_dir: &Path, day: &str) -> Result<String, String> {
     let path = note_file_path(workspace_dir, day)?;
     if !path.exists() {
@@ -784,7 +789,7 @@ pub fn load_daily_note(workspace_dir: &Path, day: &str) -> Result<String, String
 
 pub fn save_daily_note(workspace_dir: &Path, day: &str, content: &str) -> Result<PathBuf, String> {
     let path = note_file_path(workspace_dir, day)?;
-    if content.trim().is_empty() && !path.exists() {
+    if is_blank_or_default_daily_note(day, content) && !path.exists() {
         return Ok(path);
     }
     atomic_write_text(&path, content)?;
@@ -954,6 +959,23 @@ mod tests {
         let (out3, _) =
             append_quick_note_with_time(&tmp, "2026-12-29", "另一时段记录", "", "13:31").unwrap();
         assert!(out3.contains("### 13:31\n- 另一时段记录"));
+
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn skips_writing_default_header_only_for_missing_daily_note() {
+        let tmp = std::env::temp_dir().join(format!("pinflow_note_header_test_{}", gen_id()));
+        let header_only = build_daily_header("2026-12-31");
+        let path = save_daily_note(&tmp, "2026-12-31", &header_only).unwrap();
+        assert!(!path.exists(), "仅含默认标题且原文件不存在时不应落盘");
+
+        let with_body = format!("{header_only}开始今日学习\n");
+        let path2 = save_daily_note(&tmp, "2026-12-31", &with_body).unwrap();
+        assert!(path2.exists(), "写入正文后应携带默认标题正常落盘");
+        let saved = load_daily_note(&tmp, "2026-12-31").unwrap();
+        assert!(saved.starts_with("# 2026-12-31 学习随记"));
+        assert!(saved.contains("开始今日学习"));
 
         let _ = fs::remove_dir_all(&tmp);
     }

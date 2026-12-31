@@ -588,15 +588,17 @@ pub fn pinflow_save_daily_note(
     let ws = rt.workspace_path();
     let path = save_daily_note(&ws, &day, &content)?;
     let path_str = path.to_string_lossy().to_string();
-    let _ = app.emit(
-        "pinflow://note-updated",
-        NoteUpdateEvent {
-            day,
-            path: path_str.clone(),
-            source: "widget".to_string(),
-        },
-    );
-    schedule_webdav_sync(&app, 3_500);
+    if path.exists() {
+        let _ = app.emit(
+            "pinflow://note-updated",
+            NoteUpdateEvent {
+                day,
+                path: path_str.clone(),
+                source: "widget".to_string(),
+            },
+        );
+        schedule_webdav_sync(&app, 3_500);
+    }
     Ok(path_str)
 }
 

@@ -95,6 +95,15 @@ type ResizeDir =
 const NOOP = () => {};
 const PLAN_AUTO_RETURN_IDLE_MS = 15_000; // 计划页手动滚动后静置 15 秒自动平滑滑回「进行中」任务顶部
 
+function buildDailyNoteHeader(day: string): string {
+  return `# ${day} 学习随记\n\n`;
+}
+
+function isBlankOrDefaultDailyNote(day: string, content: string): boolean {
+  const trimmed = content.trim();
+  return !trimmed || trimmed === `# ${day} 学习随记`;
+}
+
 function formatClock(now: Date): string {
   const hh = String(now.getHours()).padStart(2, "0");
   const mm = String(now.getMinutes()).padStart(2, "0");
@@ -225,6 +234,7 @@ export function WidgetApp() {
 
   const noteSaveTimerRef = useRef<number | null>(null);
   const latestNoteContentRef = useRef<string>("");
+  const diskNoteExistsRef = useRef<boolean>(false);
   const loadedNoteDayRef = useRef<string>("");
   const noteScrollRatioRef = useRef<number>(0);
   const latestNoteDayRef = useRef<string>(noteDay);
@@ -333,24 +343,27 @@ export function WidgetApp() {
     return () => unlisten?.();
   }, []);
 
-  // 加载指定日期的每日随记
+  // 加载指定日期的每日随记（空白日默认预置 `# YYYY-MM-DD 学习随记`，仅在写入正文后落盘）
   const fetchDayNote = useCallback(async (day: string, bumpEditor: boolean) => {
     try {
       const payload = await loadDailyNote(day);
+      const hasDiskContent = payload.content.trim().length > 0;
+      const effectiveContent = hasDiskContent ? payload.content : buildDailyNoteHeader(day);
       const sameDay = loadedNoteDayRef.current === day;
-      const unchanged = sameDay && payload.content === latestNoteContentRef.current;
+      const unchanged = sameDay && effectiveContent === latestNoteContentRef.current;
       if (!sameDay) {
         noteScrollRatioRef.current = 0;
       }
       loadedNoteDayRef.current = day;
-      latestNoteContentRef.current = payload.content;
+      diskNoteExistsRef.current = hasDiskContent;
+      latestNoteContentRef.current = effectiveContent;
       setNotePath(payload.path);
-      setNoteContent(payload.content);
-      setNoteStatus(payload.content.trim() ? "已保存" : "空白");
+      setNoteContent(effectiveContent);
+      setNoteStatus(hasDiskContent ? "已保存" : "空白");
       if (bumpEditor && !unchanged) {
         setNoteReloadKey((k) => k + 1);
       }
-      return payload.content;
+      return effectiveContent;
     } catch {
       setNoteStatus("读取失败");
       return "";
@@ -441,8 +454,13 @@ export function WidgetApp() {
     if (noteSaveTimerRef.current !== null) {
       window.clearTimeout(noteSaveTimerRef.current);
       noteSaveTimerRef.current = null;
-      await saveDailyNote(latestNoteDayRef.current, latestNoteContentRef.current);
-      setNoteStatus("已保存");
+      const saveDay = latestNoteDayRef.current;
+      const saveContent = latestNoteContentRef.current;
+      await saveDailyNote(saveDay, saveContent);
+      if (!isBlankOrDefaultDailyNote(saveDay, saveContent)) {
+        diskNoteExistsRef.current = true;
+      }
+      setNoteStatus(diskNoteExistsRef.current ? "已保存" : "空白");
     }
   }, []);
 
@@ -827,16 +845,30 @@ export function WidgetApp() {
   };
 
   const handleNoteChange = useCallback((nextMd: string) => {
+    const day = latestNoteDayRef.current;
     latestNoteContentRef.current = nextMd;
     setNoteContent(nextMd);
+    if (!diskNoteExistsRef.current && isBlankOrDefaultDailyNote(day, nextMd)) {
+      if (noteSaveTimerRef.current !== null) {
+        window.clearTimeout(noteSaveTimerRef.current);
+        noteSaveTimerRef.current = null;
+      }
+      setNoteStatus("空白");
+      return;
+    }
     setNoteStatus("保存中...");
     if (noteSaveTimerRef.current !== null) {
       window.clearTimeout(noteSaveTimerRef.current);
     }
     noteSaveTimerRef.current = window.setTimeout(() => {
       noteSaveTimerRef.current = null;
-      void saveDailyNote(latestNoteDayRef.current, latestNoteContentRef.current).then(() => {
-        setNoteStatus("已保存");
+      const saveDay = latestNoteDayRef.current;
+      const saveContent = latestNoteContentRef.current;
+      void saveDailyNote(saveDay, saveContent).then(() => {
+        if (!isBlankOrDefaultDailyNote(saveDay, saveContent)) {
+          diskNoteExistsRef.current = true;
+        }
+        setNoteStatus(diskNoteExistsRef.current ? "已保存" : "空白");
       });
     }, 450);
   }, []);
@@ -883,6 +915,7 @@ export function WidgetApp() {
       const prefix = base ? `${base}\n\n` : `# ${day} 学习随记\n\n`;
       const nextContent = `${prefix}## ${cleanTitle}\n\n`;
       await saveDailyNote(day, nextContent);
+      diskNoteExistsRef.current = true;
       latestNoteContentRef.current = nextContent;
       setNoteContent(nextContent);
       setNoteReloadKey((k) => k + 1);
