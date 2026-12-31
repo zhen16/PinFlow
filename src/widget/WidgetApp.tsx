@@ -322,25 +322,6 @@ export function WidgetApp() {
     return () => window.removeEventListener("mousedown", onPointerDown);
   }, [historyMenuOpen]);
 
-  // 每 15 秒刷新当前时间；跨零点自动切换到新的一天，刷新空白今日计划（或提前排好的明天计划）
-  useEffect(() => {
-    const timer = window.setInterval(() => {
-      const nextNow = new Date();
-      setNow(nextNow);
-      const nextToday = todayDayStr();
-      if (nextToday !== latestTodayRef.current) {
-        const prevToday = latestTodayRef.current;
-        setTodayStr(nextToday);
-        if (latestPlanDayRef.current === prevToday) {
-          setPlanDay(nextToday);
-        } else {
-          void listPlanHistory().then(setPlanHistory).catch(() => {});
-        }
-      }
-    }, 15_000);
-    return () => window.clearInterval(timer);
-  }, []);
-
   // 监听托盘切换置顶/贴桌面事件
   useEffect(() => {
     let unlisten: (() => void) | undefined;
@@ -464,6 +445,49 @@ export function WidgetApp() {
       setNoteStatus("已保存");
     }
   }, []);
+
+  // 每 15 秒及窗口获焦/休眠唤醒时检测跨零点：同步切换今日计划与今日随时记（不打断历史回看）
+  useEffect(() => {
+    const checkDayRollover = () => {
+      setNow(new Date());
+      const nextToday = todayDayStr();
+      if (nextToday === latestTodayRef.current) {
+        return;
+      }
+      const prevToday = latestTodayRef.current;
+      latestTodayRef.current = nextToday;
+      setTodayStr(nextToday);
+
+      if (latestPlanDayRef.current === prevToday) {
+        setPlanDay(nextToday);
+      } else {
+        void listPlanHistory().then(setPlanHistory).catch(() => {});
+      }
+
+      if (latestNoteDayRef.current === prevToday) {
+        void flushPendingNoteSave().finally(() => {
+          if (latestNoteDayRef.current === prevToday) {
+            setNoteDay(nextToday);
+          }
+        });
+      }
+    };
+
+    const onVisibility = () => {
+      if (!document.hidden) {
+        checkDayRollover();
+      }
+    };
+
+    const timer = window.setInterval(checkDayRollover, 15_000);
+    window.addEventListener("focus", checkDayRollover);
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener("focus", checkDayRollover);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, [flushPendingNoteSave]);
 
   const persistState = useCallback((updater: (prev: WidgetState) => WidgetState) => {
     setState((prev) => {
@@ -895,7 +919,7 @@ export function WidgetApp() {
 
   const doneCount = state.todos.filter((t) => t.done).length;
   const totalCount = state.todos.length;
-  const isToday = noteDay === todayDayStr();
+  const isToday = noteDay === todayStr;
 
   return (
     <div className="pf-shell">
