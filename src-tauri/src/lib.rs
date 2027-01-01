@@ -157,10 +157,14 @@ fn restore_main_window(app: &AppHandle, saved: &WindowBounds) {
         return;
     };
 
-    // Windows / Linux 采用无原生边框融合单行顶栏（Windows 11 保留 DWM 原生圆角与阴影，消除深色模式白标题栏）
+    // Windows / Linux 采用无原生边框融合单行顶栏（Windows 11 显式启用 DWM 硬件圆角与原生投影，告别生硬直角）
     #[cfg(not(target_os = "macos"))]
     {
         let _ = window.set_decorations(false);
+    }
+    #[cfg(target_os = "windows")]
+    {
+        apply_windows_rounded_corners(&window);
     }
 
     let (max_w, max_h) = window
@@ -247,6 +251,33 @@ fn restore_main_window(app: &AppHandle, saved: &WindowBounds) {
             _ => {}
         }
     });
+}
+
+#[cfg(target_os = "windows")]
+fn apply_windows_rounded_corners(window: &tauri::WebviewWindow) {
+    use std::ffi::c_void;
+    #[link(name = "dwmapi")]
+    extern "system" {
+        fn DwmSetWindowAttribute(
+            hwnd: *mut c_void,
+            dw_attribute: u32,
+            pv_attribute: *const c_void,
+            cb_attribute: u32,
+        ) -> i32;
+    }
+    const DWMWA_WINDOW_CORNER_PREFERENCE: u32 = 33;
+    const DWMWCP_ROUND: u32 = 2;
+    if let Ok(hwnd) = window.hwnd() {
+        let pref = DWMWCP_ROUND;
+        unsafe {
+            let _ = DwmSetWindowAttribute(
+                hwnd.0 as *mut c_void,
+                DWMWA_WINDOW_CORNER_PREFERENCE,
+                (&pref as *const u32).cast::<c_void>(),
+                std::mem::size_of::<u32>() as u32,
+            );
+        }
+    }
 }
 
 /// 仅当主窗口已被按需唤起（打开关联文件或点击大屏整理）时才在首帧显示，避免冷启动自动抢占屏幕。

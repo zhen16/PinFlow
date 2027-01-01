@@ -181,9 +181,21 @@
 }
 
 .arolia-outline-item[data-current="true"] {
-  background: var(--surface-tab-active);
+  background: var(--pf-focus-bg);
+  color: var(--text-accent);
   opacity: 1;
-  font-weight: 540;
+  font-weight: 600;
+}
+
+.arolia-outline-item[data-current="true"]::after {
+  content: "";
+  position: absolute;
+  left: 3px;
+  top: 6px;
+  bottom: 6px;
+  width: 2.5px;
+  border-radius: var(--radius-pill);
+  background: var(--text-accent);
 }
 
 .arolia-outline-item:hover {

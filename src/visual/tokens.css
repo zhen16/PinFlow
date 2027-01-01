@@ -65,6 +65,9 @@
   --surface-nav-active: rgba(17, 24, 39, 0.065);
   --surface-scrim: rgba(15, 23, 42, 0.22);
   --surface-tab-active: rgba(17, 24, 39, 0.055);
+  --surface-tabbar: #f2f3f6;
+  --surface-tab-card: #ffffff;
+  --shadow-tab-active: 0 1px 3px rgba(15, 23, 42, 0.08), 0 0 0 1px rgba(15, 23, 42, 0.06);
   --surface-segment-track: rgba(17, 24, 39, 0.05);
   --surface-segment-active: #ffffff;
   --surface-code-inline: rgba(37, 99, 235, 0.075);
@@ -149,6 +152,9 @@
   --surface-nav-active: rgba(255, 255, 255, 0.08);
   --surface-scrim: rgba(0, 0, 0, 0.56);
   --surface-tab-active: rgba(255, 255, 255, 0.085);
+  --surface-tabbar: #1d1d20;
+  --surface-tab-card: #2a2a2f;
+  --shadow-tab-active: 0 1px 4px rgba(0, 0, 0, 0.36), 0 0 0 1px rgba(255, 255, 255, 0.09);
   --surface-segment-track: rgba(255, 255, 255, 0.055);
   --surface-segment-active: #2b2b30;
   --surface-code-inline: rgba(255, 255, 255, 0.08);
