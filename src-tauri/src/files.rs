@@ -28,6 +28,27 @@ const MAX_RELATIVE_PARENT_STEPS: usize = 3;
 const ERR_NOT_OPENED: &str =
     "File was not opened through Arolia. Open it via the file dialog, drag and drop, or system file association first.";
 
+/// 未经过可信入口打开的文件夹在扫描/创建命令中的统一报错文案。
+const ERR_FOLDER_NOT_OPENED: &str =
+    "Folder was not opened through PinFlow. Select it via the folder dialog first.";
+
+/// 递归扫描文件树时的安全深度、节点上限与噪音目录黑名单。
+const MAX_TREE_DEPTH: usize = 8;
+const MAX_TREE_NODES: usize = 2000;
+const IGNORED_TREE_DIRS: &[&str] = &[
+    ".git",
+    "node_modules",
+    "target",
+    "dist",
+    "build",
+    ".idea",
+    ".vscode",
+    ".gradle",
+    "__pycache__",
+    ".next",
+    ".nuxt",
+];
+
 static ATOMIC_WRITE_SEQ: AtomicU64 = AtomicU64::new(1);
 
 /// 本次会话中经可信入口打开过的文件路径集合（按归一化键存储），充当读写、探测与定位命令的信任白名单。
@@ -82,6 +103,53 @@ impl OpenedPaths {
             .map(|canonical| guard.contains(&normalize_path_key(&canonical)))
             .unwrap_or(false)
     }
+}
+
+/// 本次会话中经可信入口打开过的目录白名单（原生目录选择器、启动恢复根目录、PinFlow 随记目录）。
+#[derive(Default)]
+pub struct OpenedFolders(pub Mutex<HashSet<String>>);
+
+impl OpenedFolders {
+    pub fn register(&self, dir: &Path) {
+        if let Ok(mut guard) = self.0.lock() {
+            guard.insert(normalize_path_key(dir));
+            if let Ok(canonical) = fs::canonicalize(dir) {
+                guard.insert(normalize_path_key(&canonical));
+            }
+        }
+    }
+
+    pub fn contains(&self, dir: &Path) -> bool {
+        let Ok(guard) = self.0.lock() else {
+            return false;
+        };
+        if guard.contains(&normalize_path_key(dir)) {
+            return true;
+        }
+        fs::canonicalize(dir)
+            .map(|canonical| guard.contains(&normalize_path_key(&canonical)))
+            .unwrap_or(false)
+    }
+}
+
+/// 侧栏文件树节点（仅展示 Markdown 文件及包含 Markdown 文件的子目录）。
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct FileTreeNode {
+    pub name: String,
+    pub path: String,
+    pub is_dir: bool,
+    pub children: Vec<FileTreeNode>,
+}
+
+/// 侧栏文件树扫描响应。
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct FileTreePayload {
+    pub root_path: String,
+    pub root_name: String,
+    pub truncated: bool,
+    pub nodes: Vec<FileTreeNode>,
 }
 
 /// 磁盘文件的轻量元数据签名，用于检测外部修改或删除而不必频繁读取全文。
@@ -600,6 +668,239 @@ pub fn reveal_relative_file(
 }
 
 // -----------------------------------------------------------------------------------------------
+// 侧栏 Markdown 文件树扫描、树内打开与新建
+// -----------------------------------------------------------------------------------------------
+
+fn is_ignored_tree_dir(name: &str) -> bool {
+    name.starts_with('.')
+        || IGNORED_TREE_DIRS
+            .iter()
+            .any(|ignored| name.eq_ignore_ascii_case(ignored))
+}
+
+fn is_day_markdown_name(name: &str) -> bool {
+    let bytes = name.as_bytes();
+    if bytes.len() < 13 || !name.to_ascii_lowercase().ends_with(".md") {
+        return false;
+    }
+    let stem = &name[..name.len() - 3];
+    let sb = stem.as_bytes();
+    sb.len() == 10
+        && sb[4] == b'-'
+        && sb[7] == b'-'
+        && sb
+            .iter()
+            .enumerate()
+            .all(|(i, c)| i == 4 || i == 7 || c.is_ascii_digit())
+}
+
+fn scan_markdown_dir(
+    dir: &Path,
+    depth: usize,
+    node_count: &mut usize,
+    truncated: &mut bool,
+) -> Vec<FileTreeNode> {
+    if depth > MAX_TREE_DEPTH || *node_count >= MAX_TREE_NODES {
+        if *node_count >= MAX_TREE_NODES {
+            *truncated = true;
+        }
+        return Vec::new();
+    }
+
+    let Ok(entries) = fs::read_dir(dir) else {
+        return Vec::new();
+    };
+
+    let mut dirs: Vec<FileTreeNode> = Vec::new();
+    let mut files: Vec<FileTreeNode> = Vec::new();
+
+    for entry in entries.filter_map(Result::ok) {
+        if *node_count >= MAX_TREE_NODES {
+            *truncated = true;
+            break;
+        }
+        let Ok(file_type) = entry.file_type() else {
+            continue;
+        };
+        // 跳过符号链接，防止循环引用或越界逃出用户选择的目录
+        if file_type.is_symlink() {
+            continue;
+        }
+        let name = entry.file_name().to_string_lossy().to_string();
+        let entry_path = entry.path();
+        if file_type.is_dir() {
+            if is_ignored_tree_dir(&name) {
+                continue;
+            }
+            let children = scan_markdown_dir(&entry_path, depth + 1, node_count, truncated);
+            if !children.is_empty() {
+                *node_count += 1;
+                dirs.push(FileTreeNode {
+                    name,
+                    path: strip_windows_verbatim_prefix(&entry_path.to_string_lossy()),
+                    is_dir: true,
+                    children,
+                });
+            }
+        } else if file_type.is_file() && is_supported_markdown(&entry_path) {
+            *node_count += 1;
+            files.push(FileTreeNode {
+                name,
+                path: strip_windows_verbatim_prefix(&entry_path.to_string_lossy()),
+                is_dir: false,
+                children: Vec::new(),
+            });
+        }
+    }
+
+    dirs.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+    // 每日随记文件（YYYY-MM-DD.md）优先按日期倒序排在最前（最新一天置顶），其余普通文档按名称升序紧随其后
+    let (mut daily_files, mut other_files): (Vec<FileTreeNode>, Vec<FileTreeNode>) =
+        files.into_iter().partition(|f| is_day_markdown_name(&f.name));
+    daily_files.sort_by(|a, b| b.name.cmp(&a.name));
+    other_files.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+
+    dirs.extend(daily_files);
+    dirs.extend(other_files);
+    dirs
+}
+
+pub fn list_markdown_tree_inner(root_path: &Path) -> Result<FileTreePayload, String> {
+    let canonical = fs::canonicalize(root_path)
+        .map_err(|err| format!("Failed to access folder: {}", err))?;
+    if !canonical.is_dir() {
+        return Err("Target path is not a directory".to_string());
+    }
+    let clean_root = strip_windows_verbatim_prefix(&canonical.to_string_lossy());
+    let root_name = Path::new(&clean_root)
+        .file_name()
+        .and_then(|n| n.to_str())
+        .filter(|s| !s.is_empty())
+        .unwrap_or(&clean_root)
+        .to_string();
+
+    let mut count = 0usize;
+    let mut truncated = false;
+    let nodes = scan_markdown_dir(&canonical, 0, &mut count, &mut truncated);
+    Ok(FileTreePayload {
+        root_path: clean_root,
+        root_name,
+        truncated,
+        nodes,
+    })
+}
+
+fn verify_within_root(root_path: &Path, candidate: &Path) -> Result<PathBuf, String> {
+    let root_canon = fs::canonicalize(root_path)
+        .map_err(|err| format!("Failed to resolve root directory: {}", err))?;
+    let target_canon = fs::canonicalize(candidate)
+        .map_err(|err| format!("Failed to resolve target path: {}", err))?;
+    if !target_canon.starts_with(&root_canon) {
+        return Err("Target path escapes trusted folder".to_string());
+    }
+    Ok(target_canon)
+}
+
+fn sanitize_new_markdown_name(raw_name: &str) -> Result<String, String> {
+    let trimmed = raw_name.trim();
+    if trimmed.is_empty() {
+        return Err("File name cannot be empty".to_string());
+    }
+    if trimmed.contains('/')
+        || trimmed.contains('\\')
+        || trimmed.contains("..")
+        || trimmed.chars().any(|c| c.is_control() || matches!(c, ':' | '*' | '?' | '"' | '<' | '>' | '|'))
+    {
+        return Err("File name contains invalid characters".to_string());
+    }
+    if is_supported_markdown(Path::new(trimmed)) {
+        Ok(trimmed.to_string())
+    } else {
+        Ok(format!("{}.md", trimmed))
+    }
+}
+
+pub fn create_markdown_in_folder_inner(
+    root_path: &Path,
+    parent_dir: &Path,
+    raw_name: &str,
+) -> Result<FilePayload, String> {
+    let parent_canon = verify_within_root(root_path, parent_dir)?;
+    if !parent_canon.is_dir() {
+        return Err("Parent path is not a directory".to_string());
+    }
+    let file_name = sanitize_new_markdown_name(raw_name)?;
+    let target_path = parent_canon.join(&file_name);
+    if target_path.exists() {
+        return Err(format!("File already exists: {}", file_name));
+    }
+    let stem = target_path
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("Untitled");
+    let initial_body = if is_day_markdown_name(&file_name) {
+        format!("# {} 学习随记\n\n", stem)
+    } else {
+        format!("# {}\n\n", stem)
+    };
+    let clean_target = strip_windows_verbatim_prefix(&target_path.to_string_lossy());
+    write_markdown_file_inner(clean_target.clone(), initial_body)?;
+    read_markdown_file_inner(clean_target)
+}
+
+/// 扫描已信任目录下的 Markdown 文件树。
+#[tauri::command]
+pub fn list_markdown_tree(
+    root_path: String,
+    opened_folders: State<'_, OpenedFolders>,
+) -> Result<FileTreePayload, String> {
+    let root = Path::new(&root_path);
+    if !opened_folders.contains(root) {
+        return Err(ERR_FOLDER_NOT_OPENED.to_string());
+    }
+    list_markdown_tree_inner(root)
+}
+
+/// 从已信任文件树中打开指定的 Markdown 文件（校验边界并登记至 `OpenedPaths`）。
+#[tauri::command]
+pub fn open_markdown_from_tree(
+    root_path: String,
+    file_path: String,
+    opened_folders: State<'_, OpenedFolders>,
+    opened_paths: State<'_, OpenedPaths>,
+) -> Result<FilePayload, String> {
+    let root = Path::new(&root_path);
+    if !opened_folders.contains(root) {
+        return Err(ERR_FOLDER_NOT_OPENED.to_string());
+    }
+    let target_canon = verify_within_root(root, Path::new(&file_path))?;
+    if !target_canon.is_file() || !is_supported_markdown(&target_canon) {
+        return Err("Unsupported or missing Markdown file".to_string());
+    }
+    let clean_target = strip_windows_verbatim_prefix(&target_canon.to_string_lossy());
+    opened_paths.register(Path::new(&clean_target));
+    read_markdown_file_inner(clean_target)
+}
+
+/// 在已信任文件树目录内新建 Markdown 文件并立即登记可读写权限。
+#[tauri::command]
+pub fn create_markdown_in_folder(
+    root_path: String,
+    parent_dir: String,
+    file_name: String,
+    opened_folders: State<'_, OpenedFolders>,
+    opened_paths: State<'_, OpenedPaths>,
+) -> Result<FilePayload, String> {
+    let root = Path::new(&root_path);
+    if !opened_folders.contains(root) {
+        return Err(ERR_FOLDER_NOT_OPENED.to_string());
+    }
+    let payload = create_markdown_in_folder_inner(root, Path::new(&parent_dir), &file_name)?;
+    opened_paths.register(Path::new(&payload.path));
+    Ok(payload)
+}
+
+// -----------------------------------------------------------------------------------------------
 // 单元测试
 // -----------------------------------------------------------------------------------------------
 
@@ -861,5 +1162,55 @@ mod tests {
             normalize_path_key(Path::new(r"C:\Users\Ori\")),
             r"c:\users\ori"
         );
+    }
+
+    #[test]
+    fn scans_markdown_tree_and_sorts_daily_notes_descending() {
+        let unique = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .expect("clock")
+            .as_nanos();
+        let root = std::env::temp_dir().join(format!("pinflow_tree_test_{}", unique));
+        fs::create_dir_all(root.join(".git")).unwrap();
+        fs::create_dir_all(root.join("empty_dir")).unwrap();
+        fs::create_dir_all(root.join("sub")).unwrap();
+        fs::write(root.join(".git/HEAD.md"), "ignored").unwrap();
+        fs::write(root.join("2026-12-30.md"), "# Day 1").unwrap();
+        fs::write(root.join("2026-12-31.md"), "# Day 2").unwrap();
+        fs::write(root.join("alpha.md"), "# Alpha").unwrap();
+        fs::write(root.join("ignore.txt"), "plain").unwrap();
+        fs::write(root.join("sub/guide.md"), "# Guide").unwrap();
+
+        let tree = list_markdown_tree_inner(&root).expect("scan tree");
+        assert!(!tree.truncated);
+        assert_eq!(tree.nodes.len(), 4);
+        assert!(tree.nodes[0].is_dir);
+        assert_eq!(tree.nodes[0].name, "sub");
+        assert_eq!(tree.nodes[0].children.len(), 1);
+        assert_eq!(tree.nodes[1].name, "2026-12-31.md");
+        assert_eq!(tree.nodes[2].name, "2026-12-30.md");
+        assert_eq!(tree.nodes[3].name, "alpha.md");
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn creates_markdown_in_folder_and_blocks_traversal() {
+        let unique = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .expect("clock")
+            .as_nanos();
+        let root = std::env::temp_dir().join(format!("pinflow_create_test_{}", unique));
+        fs::create_dir_all(&root).unwrap();
+
+        let created =
+            create_markdown_in_folder_inner(&root, &root, "学习笔记").expect("create note");
+        assert_eq!(created.file_name, "学习笔记.md");
+        assert!(created.content.starts_with("# 学习笔记"));
+
+        assert!(create_markdown_in_folder_inner(&root, &root, "学习笔记.md").is_err());
+        assert!(create_markdown_in_folder_inner(&root, &root, "../escape.md").is_err());
+
+        let _ = fs::remove_dir_all(&root);
     }
 }

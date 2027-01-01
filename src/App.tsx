@@ -8,13 +8,20 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import {
   MARKDOWN_FILE_PATTERN,
+  createMarkdownInFolder,
   extractFileName,
+  getPinFlowNotesDir,
   inspectMarkdownFile,
+  listMarkdownTree,
+  openFolderDialog,
   openMarkdownDialog,
+  openMarkdownFromTree,
   readMarkdownFile,
   saveMarkdownDialog,
   writeMarkdownFile,
+  type FilePayload,
   type FileSignature,
+  type FileTreePayload,
 } from "./bridge/files";
 import {
   loadAppConfig,
@@ -23,6 +30,7 @@ import {
   saveAppState,
   type AppConfig,
   type AppState,
+  type OutlinePanelTab,
 } from "./bridge/settings";
 import {
   confirmAppExit,
@@ -109,6 +117,12 @@ export function App() {
   const [editMode, setEditMode] = useState<EditMode>("typeset");
   const [isScrolled, setIsScrolled] = useState(false);
   const [outlineOpen, setOutlineOpen] = useState(false);
+  const [outlineTab, setOutlineTab] = useState<OutlinePanelTab>("outline");
+  const [notesDirRoot, setNotesDirRoot] = useState<string | null>(null);
+  const [fileTreeRoot, setFileTreeRoot] = useState<string | null>(null);
+  const [fileTree, setFileTree] = useState<FileTreePayload | null>(null);
+  const [fileTreeLoading, setFileTreeLoading] = useState(false);
+  const [fileTreeError, setFileTreeError] = useState<string | null>(null);
   const [activeHeadingIndex, setActiveHeadingIndex] = useState<number | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [aboutOpen, setAboutOpen] = useState(false);
@@ -297,6 +311,12 @@ export function App() {
         if (appState) {
           setEditMode(appState.session.editMode === "source" ? "source" : "typeset");
           setOutlineOpen(Boolean(appState.session.outlineOpen));
+          setOutlineTab(appState.session.outlineTab === "files" ? "files" : "outline");
+          setFileTreeRoot(appState.session.fileTreeRoot ?? null);
+        }
+        const defaultNotesDir = await getPinFlowNotesDir().catch(() => null);
+        if (active && defaultNotesDir) {
+          setNotesDirRoot(defaultNotesDir);
         }
 
         const initialTabs: TabDocument[] = [];
@@ -456,6 +476,14 @@ export function App() {
     };
   }, [settings]);
 
+  const effectiveTreeRoot = fileTreeRoot ?? notesDirRoot;
+  const isNotesDirRoot = Boolean(
+    effectiveTreeRoot &&
+      notesDirRoot &&
+      effectiveTreeRoot.replace(/\\/g, "/").toLowerCase() ===
+        notesDirRoot.replace(/\\/g, "/").toLowerCase()
+  );
+
   // 构建待落盘的运行期 AppState 快照（窗口几何在 Rust 侧自动合并，阅读进度统一在此合并避免互相覆盖）
   const buildStateSnapshot = useCallback((): AppState => {
     return {
@@ -463,6 +491,8 @@ export function App() {
       session: {
         editMode,
         outlineOpen,
+        outlineTab,
+        fileTreeRoot: isNotesDirRoot ? null : fileTreeRoot,
         lastOpenFiles: tabs
           .filter((tab) => tab.path !== null && !closingTabIds.includes(tab.id))
           .map((tab) => tab.path as string),
@@ -475,8 +505,11 @@ export function App() {
     activeTab?.path,
     closingTabIds,
     editMode,
+    fileTreeRoot,
     getReadingPositions,
+    isNotesDirRoot,
     outlineOpen,
+    outlineTab,
     recentFiles,
     tabs,
   ]);
@@ -647,6 +680,42 @@ export function App() {
     revealWindowIfHidden();
   }, [messages.welcomeTabTitle, revealWindowIfHidden, tabs]);
 
+  /** 将已读取的文档载入标签页：已在标签中则直接切换过去，否则替换空白/欢迎页或新增标签。 */
+  const openLoadedDocument = useCallback(
+    (loaded: FilePayload) => {
+      const sameLoaded = tabs.find(
+        (tab) => tab.path === loaded.path && !closingTabIdsRef.current.includes(tab.id)
+      );
+      if (sameLoaded) {
+        setActiveTabId(sameLoaded.id);
+        return;
+      }
+      const nextTab: TabDocument = {
+        id: crypto.randomUUID(),
+        path: loaded.path,
+        fileName: loaded.fileName,
+        pathSegments: loaded.pathSegments,
+        content: loaded.content,
+        savedContent: loaded.content,
+        diskSignature: { exists: true, modifiedMs: loaded.modifiedMs, len: loaded.len },
+      };
+      setTabs((prev) => {
+        // 若当前仅有一个未试写过的欢迎页或未输入过内容的空白页，打开首个真实文档时自动让位替换
+        if (
+          prev.length === 1 &&
+          ((prev[0].isWelcome && !prev[0].isWelcomeEdited) ||
+            (!prev[0].isWelcome && prev[0].path === null && prev[0].content === ""))
+        ) {
+          return [nextTab];
+        }
+        return [...prev, nextTab];
+      });
+      setActiveTabId(nextTab.id);
+      recordRecentFile(loaded.path);
+    },
+    [recordRecentFile, tabs]
+  );
+
   /** 按路径打开一个 Markdown 文档：已在标签中则直接切换过去，否则读取并新建标签。 */
   const openDocumentByPath = useCallback(
     async (filePath: string) => {
@@ -659,40 +728,123 @@ export function App() {
           return;
         }
         const loaded = await readMarkdownFile(filePath);
-        const sameLoaded = tabs.find(
-          (tab) => tab.path === loaded.path && !closingTabIdsRef.current.includes(tab.id)
-        );
-        if (sameLoaded) {
-          setActiveTabId(sameLoaded.id);
-          return;
-        }
-        const nextTab: TabDocument = {
-          id: crypto.randomUUID(),
-          path: loaded.path,
-          fileName: loaded.fileName,
-          pathSegments: loaded.pathSegments,
-          content: loaded.content,
-          savedContent: loaded.content,
-          diskSignature: { exists: true, modifiedMs: loaded.modifiedMs, len: loaded.len },
-        };
-        setTabs((prev) => {
-          // 若当前仅有一个未试写过的欢迎页或未输入过内容的空白页，打开首个真实文档时自动让位替换
-          if (
-            prev.length === 1 &&
-            ((prev[0].isWelcome && !prev[0].isWelcomeEdited) ||
-              (!prev[0].isWelcome && prev[0].path === null && prev[0].content === ""))
-          ) {
-            return [nextTab];
-          }
-          return [...prev, nextTab];
-        });
-        setActiveTabId(nextTab.id);
-        recordRecentFile(loaded.path);
+        openLoadedDocument(loaded);
       } catch (err) {
         showToast(`${messages.readErrorPrefix}${formatErrorDetail(err, messages)}`);
       }
     },
-    [messages, recordRecentFile, showToast, tabs]
+    [messages, openLoadedDocument, showToast, tabs]
+  );
+
+  const loadFileTree = useCallback(
+    async (targetRoot: string | null) => {
+      if (!targetRoot) {
+        setFileTree(null);
+        setFileTreeError(null);
+        return;
+      }
+      setFileTreeLoading(true);
+      setFileTreeError(null);
+      try {
+        const payload = await listMarkdownTree(targetRoot);
+        setFileTree(payload);
+      } catch (err) {
+        // 若历史记住的目录已失效，自动回退到 PinFlow 默认随记目录
+        if (notesDirRoot && targetRoot !== notesDirRoot) {
+          setFileTreeRoot(null);
+          try {
+            const fallback = await listMarkdownTree(notesDirRoot);
+            setFileTree(fallback);
+            setFileTreeError(null);
+            return;
+          } catch {
+            // 回退也失败时落入统一错误提示
+          }
+        }
+        setFileTree(null);
+        setFileTreeError(formatErrorDetail(err, messages));
+      } finally {
+        setFileTreeLoading(false);
+      }
+    },
+    [messages, notesDirRoot]
+  );
+
+  // 打开文件树页签或切换根目录时自动拉取目录树
+  useEffect(() => {
+    if (!configReady || !outlineOpen || outlineTab !== "files") {
+      return;
+    }
+    void loadFileTree(effectiveTreeRoot);
+  }, [configReady, effectiveTreeRoot, loadFileTree, outlineOpen, outlineTab]);
+
+  const handleOpenFolderForTree = useCallback(async () => {
+    try {
+      const selected = await openFolderDialog();
+      if (!selected) {
+        return;
+      }
+      setFileTreeRoot(selected);
+      setOutlineTab("files");
+      setOutlineOpen(true);
+      await loadFileTree(selected);
+    } catch (err) {
+      showToast(`${messages.readErrorPrefix}${formatErrorDetail(err, messages)}`);
+    }
+  }, [loadFileTree, messages, showToast]);
+
+  const handleSwitchToNotesDir = useCallback(async () => {
+    const dir = notesDirRoot ?? (await getPinFlowNotesDir().catch(() => null));
+    if (!dir) {
+      return;
+    }
+    setNotesDirRoot(dir);
+    setFileTreeRoot(null);
+    await loadFileTree(dir);
+  }, [loadFileTree, notesDirRoot]);
+
+  const handleSelectFileFromTree = useCallback(
+    async (filePath: string) => {
+      if (!effectiveTreeRoot) {
+        return;
+      }
+      const existing = tabs.find(
+        (tab) =>
+          tab.path &&
+          tab.path.replace(/\\/g, "/").toLowerCase() ===
+            filePath.replace(/\\/g, "/").toLowerCase() &&
+          !closingTabIdsRef.current.includes(tab.id)
+      );
+      if (existing) {
+        setActiveTabId(existing.id);
+        return;
+      }
+      try {
+        const loaded = await openMarkdownFromTree(effectiveTreeRoot, filePath);
+        openLoadedDocument(loaded);
+      } catch (err) {
+        showToast(`${messages.readErrorPrefix}${formatErrorDetail(err, messages)}`);
+      }
+    },
+    [effectiveTreeRoot, messages, openLoadedDocument, showToast, tabs]
+  );
+
+  const handleCreateFileInTree = useCallback(
+    async (parentDir: string, fileName: string): Promise<boolean> => {
+      if (!effectiveTreeRoot) {
+        return false;
+      }
+      try {
+        const created = await createMarkdownInFolder(effectiveTreeRoot, parentDir, fileName);
+        openLoadedDocument(created);
+        await loadFileTree(effectiveTreeRoot);
+        return true;
+      } catch (err) {
+        showToast(formatErrorDetail(err, messages));
+        return false;
+      }
+    },
+    [effectiveTreeRoot, loadFileTree, messages, openLoadedDocument, showToast]
   );
 
   const openDocumentByPathRef = useRef(openDocumentByPath);
@@ -2053,10 +2205,22 @@ export function App() {
 
         <OutlinePopover
           open={outlineOpen}
+          activeTab={outlineTab}
           items={outlineItems}
           activeIndex={activeHeadingIndex}
+          fileTree={fileTree}
+          fileTreeLoading={fileTreeLoading}
+          fileTreeError={fileTreeError}
+          isNotesDirRoot={isNotesDirRoot}
+          activeFilePath={activeTab?.path ?? null}
           messages={messages}
+          onChangeTab={setOutlineTab}
           onSelectHeading={handleSelectOutline}
+          onSelectFile={(path) => void handleSelectFileFromTree(path)}
+          onOpenFolder={() => void handleOpenFolderForTree()}
+          onSwitchToNotesDir={() => void handleSwitchToNotesDir()}
+          onRefreshTree={() => void loadFileTree(effectiveTreeRoot)}
+          onCreateFile={handleCreateFileInTree}
           onClose={() => setOutlineOpen(false)}
         />
 

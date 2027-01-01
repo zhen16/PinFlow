@@ -67,11 +67,13 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 12px 10px 6px 14px;
+  gap: 8px;
+  padding: 10px 10px 8px 12px;
   font-size: 13.5px;
   font-weight: 650;
   letter-spacing: -0.01em;
   color: var(--text-primary);
+  border-bottom: 1px solid var(--border-hairline);
 }
 
 .arolia-outline-list {
@@ -195,6 +197,237 @@
   text-align: center;
   color: var(--text-muted);
   font-size: 12.5px;
+}
+
+/* 文件树子视图（与大纲共享同一浮层容器与视觉语义令牌） */
+.arolia-filetree-pane {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  flex: 1;
+}
+
+.arolia-filetree-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 8px 10px 4px 12px;
+}
+
+.arolia-filetree-root-label {
+  flex: 1;
+  min-width: 0;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.arolia-filetree-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
+}
+
+.arolia-filetree-action-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-xs);
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+  transition:
+    background var(--motion-micro),
+    color var(--motion-micro);
+}
+
+.arolia-filetree-action-btn:hover:not(:disabled) {
+  background: var(--surface-hover);
+  color: var(--text-primary);
+}
+
+.arolia-filetree-action-btn[data-active="true"] {
+  background: var(--surface-tab-active);
+  color: var(--text-accent);
+}
+
+.arolia-filetree-action-btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.arolia-filetree-search {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 4px 10px 6px;
+  padding: 0 8px;
+  height: 28px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-subpanel);
+  border: 1px solid var(--border-hairline);
+  transition: border-color var(--motion-micro);
+}
+
+.arolia-filetree-search:focus-within {
+  border-color: var(--border-subtle);
+}
+
+.arolia-filetree-search-icon {
+  color: var(--text-muted);
+  flex-shrink: 0;
+}
+
+.arolia-filetree-search input {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  background: transparent;
+  color: var(--text-primary);
+  font-family: var(--font-sans);
+  font-size: 12px;
+  outline: none;
+}
+
+.arolia-filetree-search input::placeholder {
+  color: var(--text-muted);
+}
+
+.arolia-filetree-search-clear {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-xs);
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.arolia-filetree-search-clear:hover {
+  background: var(--surface-hover);
+  color: var(--text-primary);
+}
+
+.arolia-filetree-create {
+  margin: 0 10px 6px;
+}
+
+.arolia-filetree-create input {
+  width: 100%;
+  height: 28px;
+  padding: 0 9px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--text-accent);
+  background: var(--surface-canvas);
+  color: var(--text-primary);
+  font-family: var(--font-sans);
+  font-size: 12px;
+  outline: none;
+}
+
+.arolia-filetree-list {
+  flex: 1;
+  min-height: 0;
+}
+
+.arolia-filetree-item {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  padding: 5px 9px 5px 10px;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-secondary);
+  font-family: var(--font-sans);
+  font-size: 12.4px;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    background var(--motion-micro),
+    color var(--motion-micro);
+}
+
+.arolia-filetree-item.is-dir {
+  color: var(--text-primary);
+  font-weight: 500;
+}
+
+.arolia-filetree-item:hover {
+  background: var(--surface-hover);
+  color: var(--text-primary);
+}
+
+.arolia-filetree-item[data-current="true"] {
+  background: var(--pf-focus-bg);
+  color: var(--text-accent);
+  font-weight: 600;
+}
+
+.arolia-filetree-item[data-current="true"]::before {
+  content: "";
+  position: absolute;
+  left: 3px;
+  top: 6px;
+  bottom: 6px;
+  width: 2.5px;
+  border-radius: var(--radius-pill);
+  background: var(--text-accent);
+}
+
+.arolia-filetree-chevron {
+  flex-shrink: 0;
+  color: var(--text-muted);
+  transition: transform var(--motion-micro);
+}
+
+.arolia-filetree-chevron[data-expanded="true"] {
+  transform: rotate(90deg);
+}
+
+.arolia-filetree-icon {
+  flex-shrink: 0;
+  opacity: 0.78;
+}
+
+.arolia-filetree-name {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.arolia-filetree-truncated {
+  padding: 8px 10px 4px;
+  font-size: 11px;
+  color: var(--text-muted);
+  text-align: center;
+}
+
+@keyframes arolia-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.arolia-spin {
+  animation: arolia-spin 0.9s linear infinite;
 }
 
 .arolia-modal-backdrop {

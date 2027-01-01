@@ -47,9 +47,13 @@ export interface BottomBarSettings {
   showWordCount: boolean;
 }
 
+export type OutlinePanelTab = "outline" | "files";
+
 export interface SessionState {
   editMode: "typeset" | "source";
   outlineOpen: boolean;
+  outlineTab?: OutlinePanelTab;
+  fileTreeRoot?: string | null;
   lastOpenFiles: string[];
   lastActiveFile: string | null;
   recentFiles: string[];

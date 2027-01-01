@@ -12,10 +12,10 @@ mod pinflow;
 mod settings;
 
 use files::{
-    inspect_markdown_file, is_supported_markdown, open_external_url, read_markdown_file,
-    resolve_relative_path, reveal_in_file_manager, reveal_relative_file,
-    strip_windows_verbatim_prefix, write_markdown_file, OpenedPaths,
-    SUPPORTED_MARKDOWN_EXTENSIONS,
+    create_markdown_in_folder, inspect_markdown_file, is_supported_markdown, list_markdown_tree,
+    open_external_url, open_markdown_from_tree, read_markdown_file, resolve_relative_path,
+    reveal_in_file_manager, reveal_relative_file, strip_windows_verbatim_prefix,
+    write_markdown_file, OpenedFolders, OpenedPaths, SUPPORTED_MARKDOWN_EXTENSIONS,
 };
 use settings::{
     config_file_path, load_app_config, load_app_state, load_app_state_from_path,
@@ -326,6 +326,29 @@ async fn save_markdown_dialog(app: AppHandle, default_name: String) -> Option<St
     Some(chosen.to_string_lossy().into_owned())
 }
 
+/// 打开原生文件夹选择器，将选定目录登记至 `OpenedFolders` 白名单供大屏文件树浏览。
+#[tauri::command]
+async fn open_folder_dialog(app: AppHandle) -> Option<String> {
+    let visible_window = app
+        .get_webview_window("main")
+        .filter(|win| win.is_visible().unwrap_or(false));
+
+    let chosen: Option<PathBuf> = if let Some(window) = visible_window {
+        app.dialog()
+            .file()
+            .set_parent(&window)
+            .blocking_pick_folder()
+            .and_then(|file_path| file_path.into_path().ok())
+    } else {
+        rfd::FileDialog::new().pick_folder()
+    };
+
+    let chosen = chosen?;
+    app.state::<OpenedFolders>().register(&chosen);
+    let clean = fs::canonicalize(&chosen).unwrap_or(chosen);
+    Some(strip_windows_verbatim_prefix(&clean.to_string_lossy()))
+}
+
 /// 由前端在监听就绪后领走冷启动暂存的外部打开路径，并标记此后可直接通过事件推送文件。
 #[tauri::command]
 fn take_pending_open_files(queue: State<'_, OpenFileQueue>) -> Vec<String> {
@@ -413,6 +436,7 @@ pub fn run() {
         .manage(LiveWindowBounds(Mutex::new(WindowBounds::default())))
         .manage(MainWindowDemanded(AtomicBool::new(has_startup_files)))
         .manage(OpenedPaths::default())
+        .manage(OpenedFolders::default())
         .manage(OpenFileQueue(Mutex::new(OpenFileQueueState {
             frontend_ready: false,
             pending_paths: startup_paths,
@@ -450,6 +474,12 @@ pub fn run() {
                         opened.register(Path::new(path));
                     }
                 }
+                if let Some(root) = initial_state.session.file_tree_root.as_deref() {
+                    let dir = Path::new(root);
+                    if dir.is_dir() {
+                        app.state::<OpenedFolders>().register(dir);
+                    }
+                }
             }
 
             #[cfg(target_os = "macos")]
@@ -472,6 +502,9 @@ pub fn run() {
             read_markdown_file,
             write_markdown_file,
             inspect_markdown_file,
+            list_markdown_tree,
+            open_markdown_from_tree,
+            create_markdown_in_folder,
             open_external_url,
             resolve_relative_path,
             reveal_in_file_manager,
@@ -484,6 +517,7 @@ pub fn run() {
             show_main_window,
             hide_main_window,
             open_markdown_dialog,
+            open_folder_dialog,
             save_markdown_dialog,
             take_pending_open_files,
             confirm_app_exit,
@@ -496,6 +530,7 @@ pub fn run() {
             pinflow::pinflow_save_daily_note,
             pinflow::pinflow_append_quick_note,
             pinflow::pinflow_list_note_days,
+            pinflow::pinflow_get_notes_dir,
             pinflow::pinflow_open_notes_dir,
             pinflow::pinflow_set_widget_mode,
             pinflow::pinflow_set_widget_opacity,

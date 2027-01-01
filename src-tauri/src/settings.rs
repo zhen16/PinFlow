@@ -139,6 +139,8 @@ impl Default for BottomBarSettings {
 pub struct SessionState {
     pub edit_mode: String,
     pub outline_open: bool,
+    pub outline_tab: String,
+    pub file_tree_root: Option<String>,
     pub last_open_files: Vec<String>,
     pub last_active_file: Option<String>,
     pub recent_files: Vec<String>,
@@ -149,6 +151,8 @@ impl Default for SessionState {
         Self {
             edit_mode: "typeset".to_string(),
             outline_open: false,
+            outline_tab: "outline".to_string(),
+            file_tree_root: None,
             last_open_files: Vec::new(),
             last_active_file: None,
             recent_files: Vec::new(),
@@ -383,6 +387,17 @@ pub fn normalize_app_state(mut state: AppState) -> AppState {
     if !matches!(state.session.edit_mode.as_str(), "typeset" | "source") {
         state.session.edit_mode = "typeset".to_string();
     }
+    if !matches!(state.session.outline_tab.as_str(), "outline" | "files") {
+        state.session.outline_tab = "outline".to_string();
+    }
+    state.session.file_tree_root = state.session.file_tree_root.and_then(|raw| {
+        let trimmed = raw.trim();
+        if trimmed.is_empty() {
+            None
+        } else {
+            Some(trimmed.to_string())
+        }
+    });
     state.session.recent_files = normalize_recent_files(state.session.recent_files);
 
     let mut clean_open_files = Vec::with_capacity(MAX_LAST_OPEN_FILES);
@@ -666,6 +681,8 @@ mod tests {
             session: SessionState {
                 edit_mode: "source".to_string(),
                 outline_open: true,
+                outline_tab: "files".to_string(),
+                file_tree_root: Some("/tmp/notes".to_string()),
                 last_open_files: vec!["/tmp/sample.md".to_string()],
                 last_active_file: Some("/tmp/sample.md".to_string()),
                 recent_files: vec!["/tmp/sample.md".to_string()],
@@ -680,6 +697,8 @@ mod tests {
         assert_eq!(loaded.window.width, 1440.0);
         assert_eq!(loaded.session.edit_mode, "source");
         assert!(loaded.session.outline_open);
+        assert_eq!(loaded.session.outline_tab, "files");
+        assert_eq!(loaded.session.file_tree_root.as_deref(), Some("/tmp/notes"));
         assert_eq!(loaded.reading_positions.len(), 1);
         assert_eq!(loaded.reading_positions[0].path, "/tmp/sample.md");
         assert_eq!(loaded.reading_positions[0].ratio, 0.3457);

@@ -635,6 +635,20 @@ pub fn pinflow_list_note_days(rt: State<'_, PinFlowRuntime>) -> Vec<String> {
 }
 
 #[tauri::command]
+pub fn pinflow_get_notes_dir(
+    rt: State<'_, PinFlowRuntime>,
+    opened_folders: State<'_, crate::files::OpenedFolders>,
+) -> Result<String, String> {
+    let dir = notes_dir_path(&rt.workspace_path());
+    std::fs::create_dir_all(&dir).map_err(|e| format!("创建随记目录失败: {e}"))?;
+    opened_folders.register(&dir);
+    let clean = std::fs::canonicalize(&dir).unwrap_or(dir);
+    Ok(crate::files::strip_windows_verbatim_prefix(
+        &clean.to_string_lossy(),
+    ))
+}
+
+#[tauri::command]
 pub fn pinflow_open_notes_dir(rt: State<'_, PinFlowRuntime>) -> Result<(), String> {
     let dir = notes_dir_path(&rt.workspace_path());
     std::fs::create_dir_all(&dir).map_err(|e| format!("创建目录失败: {e}"))?;

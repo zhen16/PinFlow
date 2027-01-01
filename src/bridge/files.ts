@@ -25,6 +25,20 @@ export interface FilePayload {
   len: number | null;
 }
 
+export interface FileTreeNode {
+  name: string;
+  path: string;
+  isDir: boolean;
+  children: FileTreeNode[];
+}
+
+export interface FileTreePayload {
+  rootPath: string;
+  rootName: string;
+  truncated: boolean;
+  nodes: FileTreeNode[];
+}
+
 /** 从路径推导文件名，供保存新文件后即时刷新标签标题。 */
 export function extractFileName(filePath: string): string {
   const parts = filePath.split(/[/\\]/).filter(Boolean);
@@ -95,4 +109,46 @@ export function toLocalAssetUrl(absolutePath: string): string {
     return absolutePath;
   }
   return convertFileSrc(absolutePath);
+}
+
+/** 唤起原生目录选择器并登记信任目录，取消返回 null。 */
+export async function openFolderDialog(): Promise<string | null> {
+  if (!isTauriRuntime()) {
+    return null;
+  }
+  return invoke<string | null>("open_folder_dialog");
+}
+
+/** 获取并登记 PinFlow 默认随记目录（`workspace/notes`）。 */
+export async function getPinFlowNotesDir(): Promise<string | null> {
+  if (!isTauriRuntime()) {
+    return null;
+  }
+  return invoke<string>("pinflow_get_notes_dir");
+}
+
+/** 读取已信任目录下的 Markdown 文件树。 */
+export async function listMarkdownTree(rootPath: string): Promise<FileTreePayload> {
+  return invoke<FileTreePayload>("list_markdown_tree", { rootPath });
+}
+
+/** 从已信任文件树中打开指定 Markdown 文件。 */
+export async function openMarkdownFromTree(
+  rootPath: string,
+  filePath: string
+): Promise<FilePayload> {
+  return invoke<FilePayload>("open_markdown_from_tree", { rootPath, filePath });
+}
+
+/** 在已信任文件树目录内新建 Markdown 文件并立即打开。 */
+export async function createMarkdownInFolder(
+  rootPath: string,
+  parentDir: string,
+  fileName: string
+): Promise<FilePayload> {
+  return invoke<FilePayload>("create_markdown_in_folder", {
+    rootPath,
+    parentDir,
+    fileName,
+  });
 }
